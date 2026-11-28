@@ -34,15 +34,24 @@ public class OpenApiAuthenticationTests
         AssertBearerRequired(paths.GetProperty("/api/Authentication/me").GetProperty("get"));
         AssertBearerRequired(paths.GetProperty("/api/Authentication/google/link/start").GetProperty("post"));
         AssertBearerRequired(paths.GetProperty("/api/me/favorite-stations").GetProperty("get"));
+        AssertBearerRequired(paths.GetProperty("/api/admin/notices").GetProperty("post"));
+        AssertBearerRequired(paths.GetProperty("/api/dashboard/notices").GetProperty("get"));
+        AssertBearerRequired(paths.GetProperty("/api/app/notices/{id}/dismissal").GetProperty("put"));
         AssertAnonymous(paths.GetProperty("/api/Authentication/login").GetProperty("post"));
         AssertAnonymous(paths.GetProperty("/api/Authentication/google/start").GetProperty("post"));
         AssertAnonymous(paths.GetProperty("/api/network/lines").GetProperty("get"));
 
-        var exchange = paths.GetProperty("/api/Authentication/google/exchange").GetProperty("post").GetProperty("security");
-        Assert.Equal(2, exchange.GetArrayLength());
-        Assert.True(exchange[0].TryGetProperty("Bearer", out _));
-        Assert.Empty(exchange[1].EnumerateObject());
+        AssertBearerOptional(paths.GetProperty("/api/Authentication/google/exchange").GetProperty("post"));
+        AssertBearerOptional(paths.GetProperty("/api/app/notices").GetProperty("get"));
         Assert.Contains("id=\"swagger-ui\"", await client.GetStringAsync("/swagger/index.html"));
+    }
+
+    private static void AssertBearerOptional(JsonElement operation)
+    {
+        var security = operation.GetProperty("security");
+        Assert.Equal(2, security.GetArrayLength());
+        Assert.True(security[0].TryGetProperty("Bearer", out _));
+        Assert.Empty(security[1].EnumerateObject());
     }
 
     private static void AssertBearerRequired(JsonElement operation)

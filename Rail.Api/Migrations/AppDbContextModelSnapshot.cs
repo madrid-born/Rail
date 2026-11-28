@@ -155,6 +155,119 @@ namespace Rail.Api.Migrations
                     b.ToTable("AspNetUserTokens", "Identity");
                 });
 
+            modelBuilder.Entity("Rail.Api.Models.AppNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActionLabel")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("ActionUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<DateTimeOffset?>("ArchivedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Audience")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("DisplayRule")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("EndsAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("MinimumSupportedVersion")
+                        .HasMaxLength(43)
+                        .HasColumnType("nvarchar(43)");
+
+                    b.Property<int?>("Platform")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("StartsAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("TargetVersion")
+                        .HasMaxLength(43)
+                        .HasColumnType("nvarchar(43)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Enabled", "ArchivedAtUtc", "Platform");
+
+                    b.ToTable("Notices", "app");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.AppNoticeDismissal", b =>
+                {
+                    b.Property<Guid>("NoticeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTimeOffset>("DismissedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("NoticeId", "UserId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("NoticeId", "UserId"), false);
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("NoticeDismissals", "app");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.AppNoticeRecipient", b =>
+                {
+                    b.Property<Guid>("NoticeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("NoticeId", "UserId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("NoticeId", "UserId"), false);
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("NoticeRecipients", "app");
+                });
+
             modelBuilder.Entity("Rail.Api.Models.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -481,7 +594,7 @@ namespace Rail.Api.Migrations
 
                     b.ToTable("StopTimes", "Metro", t =>
                         {
-                            t.HasCheckConstraint("CK_StopTimes_Departure", "([DepartureTime] IS NULL AND [DepartureDayOffset] IS NULL) OR\n([DepartureTime] IS NOT NULL AND [DepartureDayOffset] IS NOT NULL AND\n    ([DepartureDayOffset] > [ArrivalDayOffset] OR\n     ([DepartureDayOffset] = [ArrivalDayOffset] AND [DepartureTime] >= [ArrivalTime])))");
+                            t.HasCheckConstraint("CK_StopTimes_Departure", "([DepartureTime] IS NULL AND [DepartureDayOffset] IS NULL) OR\r\n([DepartureTime] IS NOT NULL AND [DepartureDayOffset] IS NOT NULL AND\r\n    ([DepartureDayOffset] > [ArrivalDayOffset] OR\r\n     ([DepartureDayOffset] = [ArrivalDayOffset] AND [DepartureTime] >= [ArrivalTime])))");
 
                             t.HasCheckConstraint("CK_StopTimes_Sequence", "[Sequence] > 0");
                         });
@@ -1007,6 +1120,36 @@ namespace Rail.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Rail.Api.Models.AppNoticeDismissal", b =>
+                {
+                    b.HasOne("Rail.Api.Models.AppNotice", null)
+                        .WithMany("Dismissals")
+                        .HasForeignKey("NoticeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Rail.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.AppNoticeRecipient", b =>
+                {
+                    b.HasOne("Rail.Api.Models.AppNotice", null)
+                        .WithMany("Recipients")
+                        .HasForeignKey("NoticeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Rail.Api.Models.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Rail.Api.Models.Metro.FarePrice", b =>
                 {
                     b.HasOne("Rail.Api.Models.Metro.FareProduct", "FareProduct")
@@ -1328,6 +1471,13 @@ namespace Rail.Api.Migrations
                     b.Navigation("ToLine");
 
                     b.Navigation("ToRoute");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.AppNotice", b =>
+                {
+                    b.Navigation("Dismissals");
+
+                    b.Navigation("Recipients");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.FareProduct", b =>

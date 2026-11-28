@@ -10,6 +10,7 @@ public partial class AppDbContext(DbContextOptions<AppDbContext> options) : Iden
     {
         base.OnModelCreating(builder);
         ConfigureMetro(builder);
+        ConfigureAppNotices(builder);
         builder.Entity<ApplicationUser>().ToTable("AspNetUsers", "Identity");
         builder.Entity<IdentityRole>().ToTable("AspNetRoles", "Identity");
         builder.Entity<IdentityUserClaim<string>>().ToTable("AspNetUserClaims", "Identity");

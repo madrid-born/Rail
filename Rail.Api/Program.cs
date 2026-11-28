@@ -37,9 +37,12 @@ builder.Services.AddOpenApi(options =>
         var metadata = context.Description.ActionDescriptor.EndpointMetadata;
         var requiresAuthentication = metadata.OfType<IAuthorizeData>().Any() &&
                                      !metadata.OfType<IAllowAnonymous>().Any();
-        // Exchange is anonymous for login, but accepts the current token when linking Google.
+        // These anonymous routes also accept a token for account-specific behavior.
         var optionalAuthentication = context.Description.ActionDescriptor is ControllerActionDescriptor action &&
-                                     action.MethodInfo.Name == nameof(AuthenticationController.ExchangeGoogleLogin);
+            (action.ControllerTypeInfo.AsType() == typeof(AuthenticationController) &&
+             action.MethodInfo.Name == nameof(AuthenticationController.ExchangeGoogleLogin) ||
+             action.ControllerTypeInfo.AsType() == typeof(AppController) &&
+             action.MethodInfo.Name == nameof(AppController.GetNotices));
         if (requiresAuthentication || optionalAuthentication)
         {
             operation.Security ??= [];
@@ -58,10 +61,19 @@ builder.Services.AddCors(options => options.AddPolicy("RailWebPages", policy =>
 {
     var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
         ?? ["https://appdir", "https://0.0.0.1", "https://appassets.androidplatform.net"];
-    policy.WithOrigins(origins).WithMethods("GET", "HEAD", "POST", "DELETE").AllowAnyHeader()
+    policy.WithOrigins(origins).WithMethods("GET", "HEAD", "POST", "PUT", "DELETE").AllowAnyHeader()
         .WithExposedHeaders("ETag", "Accept-Ranges", "Content-Range", "Last-Modified");
 }));
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(AppNotices.AdminPolicy, policy => policy.AddAuthenticationSchemes(IdentityConstants.BearerScheme)
+        .RequireAuthenticatedUser().RequireRole(AppNotices.AdminRole));
+    options.AddPolicy(AppNotices.DashboardPolicy, policy => policy.AddAuthenticationSchemes(IdentityConstants.BearerScheme)
+        .RequireAuthenticatedUser().RequireRole(AppNotices.AdminRole, AppNotices.DashboardRole));
+    options.AddPolicy(AppNotices.AccountPolicy, policy => policy.AddAuthenticationSchemes(IdentityConstants.BearerScheme)
+        .RequireAuthenticatedUser());
+});
+builder.Services.AddScoped<AppNotices>();
 builder.Services.AddScoped<JourneyPlanner>();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<HolidayCalendar>(client =>
