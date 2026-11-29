@@ -333,30 +333,7 @@ namespace Rail.Api.Migrations
                     b.ToTable("AspNetUsers", "Identity");
                 });
 
-            modelBuilder.Entity("Rail.Api.Models.Metro.FarePrice", b =>
-                {
-                    b.Property<int>("FareProductId")
-                        .HasColumnType("int");
-
-                    b.Property<DateOnly>("EffectiveFrom")
-                        .HasColumnType("date");
-
-                    b.Property<long>("AmountRials")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("SourceUrl")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.HasKey("FareProductId", "EffectiveFrom");
-
-                    b.ToTable("FarePrices", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_FarePrices_Amount", "[AmountRials] >= 0");
-                        });
-                });
-
-            modelBuilder.Entity("Rail.Api.Models.Metro.FareProduct", b =>
+            modelBuilder.Entity("Rail.Api.Models.Metro.BoardingPosition", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -364,35 +341,54 @@ namespace Rail.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(50)");
+                    b.Property<int>("CarriageNumber")
+                        .HasColumnType("int");
 
-                    b.Property<string>("DescriptionEn")
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
+                    b.Property<int>("DoorNumber")
+                        .HasColumnType("int");
 
-                    b.Property<string>("DescriptionFa")
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
+                    b.Property<int>("StationId")
+                        .HasColumnType("int");
 
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("NameFa")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                    b.Property<int>("TrainConfigurationId")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Code")
-                        .IsUnique();
+                    b.ToTable("BoardingPositions", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
 
-                    b.ToTable("FareProducts", "Metro");
+            modelBuilder.Entity("Rail.Api.Models.Metro.BoardingPositionDestination", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BoardingPositionId")
+                        .HasColumnType("int");
+
+                    b.Property<bool?>("EscalatorIn")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("EscalatorOut")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("ToRouteTrainConfigurationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardingPositionId");
+
+                    b.ToTable("BoardingPositionDestinations", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.FavoriteStation", b =>
@@ -411,28 +407,9 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("StationId");
 
-                    b.ToTable("FavoriteStations", "Metro");
-                });
+                    b.ToTable((string)null);
 
-            modelBuilder.Entity("Rail.Api.Models.Metro.HolidayEvent", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<DateOnly>("ServiceDate")
-                        .HasColumnType("date");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ServiceDate");
-
-                    b.ToTable("HolidayEvents", "Metro");
+                    b.ToView("FavoriteStations", "MetroRead");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.MetroLine", b =>
@@ -447,13 +424,10 @@ namespace Rail.Api.Migrations
                         .HasColumnType("char(7)")
                         .IsFixedLength();
 
-                    b.Property<string>("InfrastructureStatus")
-                        .IsRequired()
+                    b.Property<bool>("IsOperational")
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(30)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(30)")
-                        .HasDefaultValue("operational");
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("NameEn")
                         .IsRequired()
@@ -470,8 +444,6 @@ namespace Rail.Api.Migrations
                     b.ToTable("Lines", "Metro", t =>
                         {
                             t.HasCheckConstraint("CK_Lines_Color", "[Color] LIKE '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]'");
-
-                            t.HasCheckConstraint("CK_Lines_Status", "[InfrastructureStatus] IN ('operational', 'under_construction', 'planned', 'temporarily_closed', 'permanently_closed')");
                         });
                 });
 
@@ -494,7 +466,53 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("LineId");
 
-                    b.ToTable("Routes", "Metro");
+                    b.ToTable((string)null);
+
+                    b.ToView("Routes", "MetroRead");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.RoutePrice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Amount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RouteId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Prices", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.RouteRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BranchCode")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte>("LineId")
+                        .HasColumnType("tinyint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Routes", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.RouteStop", b =>
@@ -505,25 +523,47 @@ namespace Rail.Api.Migrations
                     b.Property<short>("Sequence")
                         .HasColumnType("smallint");
 
+                    b.Property<bool>("IsOperational")
+                        .HasColumnType("bit");
+
                     b.Property<string>("StationId")
                         .IsRequired()
                         .HasColumnType("varchar(100)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(30)");
 
                     b.HasKey("RouteId", "Sequence");
 
                     b.HasIndex("StationId", "RouteId", "Sequence");
 
-                    b.ToTable("RouteStops", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_RouteStops_Sequence", "[Sequence] > 0");
+                    b.ToTable((string)null);
 
-                            t.HasCheckConstraint("CK_RouteStops_Status", "[Status] IN ('operational', 'under_construction', 'planned', 'temporarily_closed', 'permanently_closed')");
+                    b.ToView("RouteStops", "MetroRead");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.RouteTrainConfiguration", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<short>("CarriageCount")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("DirectionStationId")
+                        .HasColumnType("int");
+
+                    b.Property<short?>("DoorsPerCarriage")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("RouteId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("RouteTrainConfigurations", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
                         });
                 });
 
@@ -543,12 +583,6 @@ namespace Rail.Api.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(100)");
 
-                    b.Property<string>("ScheduleKey")
-                        .IsRequired()
-                        .HasMaxLength(10)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(10)");
-
                     b.Property<string>("ToTerminalId")
                         .IsRequired()
                         .HasColumnType("varchar(100)");
@@ -561,7 +595,28 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("ToTerminalId");
 
-                    b.ToTable("ScheduleGroups", "Metro");
+                    b.ToTable((string)null);
+
+                    b.ToView("ScheduleGroups", "MetroRead");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.ScheduleGroupStop", b =>
+                {
+                    b.Property<short>("ScheduleGroupId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("Sequence")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("StationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ScheduleGroupId", "Sequence");
+
+                    b.ToTable("ScheduleGroupStops", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.ScheduledStopTime", b =>
@@ -572,8 +627,8 @@ namespace Rail.Api.Migrations
                     b.Property<short>("Sequence")
                         .HasColumnType("smallint");
 
-                    b.Property<byte>("ArrivalDayOffset")
-                        .HasColumnType("tinyint");
+                    b.Property<short>("ArrivalDayOffset")
+                        .HasColumnType("smallint");
 
                     b.Property<TimeOnly>("ArrivalTime")
                         .HasColumnType("time");
@@ -592,12 +647,9 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("StationId", "DepartureDayOffset", "DepartureTime");
 
-                    b.ToTable("StopTimes", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_StopTimes_Departure", "([DepartureTime] IS NULL AND [DepartureDayOffset] IS NULL) OR\r\n([DepartureTime] IS NOT NULL AND [DepartureDayOffset] IS NOT NULL AND\r\n    ([DepartureDayOffset] > [ArrivalDayOffset] OR\r\n     ([DepartureDayOffset] = [ArrivalDayOffset] AND [DepartureTime] >= [ArrivalTime])))");
+                    b.ToTable((string)null);
 
-                            t.HasCheckConstraint("CK_StopTimes_Sequence", "[Sequence] > 0");
-                        });
+                    b.ToView("TimetableStops", "Metro");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.ScheduledTrip", b =>
@@ -651,10 +703,9 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("ScheduleGroupId", "DayTypeCode");
 
-                    b.ToTable("Trips", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_Trips_Arrival", "[ArrivalDayOffset] > [DepartureDayOffset] OR ([ArrivalDayOffset] = [DepartureDayOffset] AND [ArrivalTime] >= [DepartureTime])");
-                        });
+                    b.ToTable((string)null);
+
+                    b.ToView("TimetableTrips", "Metro");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.ServiceAlert", b =>
@@ -704,7 +755,7 @@ namespace Rail.Api.Migrations
                     b.HasIndex("StartsAtUtc")
                         .HasFilter("[PublishedAtUtc] IS NOT NULL");
 
-                    b.ToTable("ServiceAlerts", "Metro", t =>
+                    b.ToTable("MetroServiceAlerts", "app", t =>
                         {
                             t.HasCheckConstraint("CK_ServiceAlerts_Dates", "[EndsAtUtc] IS NULL OR [EndsAtUtc] > [StartsAtUtc]");
 
@@ -724,7 +775,7 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("LineId");
 
-                    b.ToTable("ServiceAlertLines", "Metro");
+                    b.ToTable("MetroServiceAlertLines", "app");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.ServiceAlertStation", b =>
@@ -739,38 +790,18 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("StationId");
 
-                    b.ToTable("ServiceAlertStations", "Metro");
-                });
+                    b.ToTable((string)null);
 
-            modelBuilder.Entity("Rail.Api.Models.Metro.ServiceCalendarDate", b =>
-                {
-                    b.Property<DateOnly>("ServiceDate")
-                        .HasColumnType("date");
-
-                    b.Property<string>("DayTypeCode")
-                        .IsRequired()
-                        .HasColumnType("varchar(30)");
-
-                    b.Property<bool>("IsOfficialHoliday")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("Source")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<DateTimeOffset?>("VerifiedAtUtc")
-                        .HasColumnType("datetimeoffset");
-
-                    b.HasKey("ServiceDate");
-
-                    b.HasIndex("DayTypeCode");
-
-                    b.ToTable("ServiceCalendarDates", "Metro");
+                    b.ToView("ServiceAlertStations", "MetroRead");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.ServiceDayType", b =>
                 {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
                     b.Property<string>("Code")
+                        .IsRequired()
                         .HasMaxLength(30)
                         .IsUnicode(false)
                         .HasColumnType("varchar(30)");
@@ -780,25 +811,67 @@ namespace Rail.Api.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
-                    b.HasKey("Code");
+                    b.Property<bool>("IsOperational")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.HasKey("Id");
 
                     b.ToTable("ServiceDayTypes", "Metro");
 
                     b.HasData(
                         new
                         {
+                            Id = 1,
                             Code = "saturday_wednesday",
-                            Description = "Saturday through Wednesday timetable"
+                            Description = "Saturday through Wednesday timetable",
+                            IsOperational = true
                         },
                         new
                         {
+                            Id = 2,
                             Code = "thursday",
-                            Description = "Thursday timetable"
+                            Description = "Thursday timetable",
+                            IsOperational = true
                         },
                         new
                         {
+                            Id = 3,
                             Code = "friday",
-                            Description = "Friday and confirmed official-holiday timetable"
+                            Description = "Friday and confirmed official-holiday timetable",
+                            IsOperational = true
+                        });
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.ServicePatternRecord", b =>
+                {
+                    b.Property<short>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<short>("Id"));
+
+                    b.Property<int>("DirectionStationId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsBranchService")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsExpress")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("RouteId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ToTerminalId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ScheduleGroups", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
                         });
                 });
 
@@ -809,11 +882,8 @@ namespace Rail.Api.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(100)");
 
-                    b.Property<string>("InfrastructureStatus")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(30)");
+                    b.Property<bool>("IsOperational")
+                        .HasColumnType("bit");
 
                     b.Property<decimal>("Latitude")
                         .HasPrecision(10, 7)
@@ -835,14 +905,9 @@ namespace Rail.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Stations", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_Stations_Latitude", "[Latitude] BETWEEN -90 AND 90");
+                    b.ToTable((string)null);
 
-                            t.HasCheckConstraint("CK_Stations_Longitude", "[Longitude] BETWEEN -180 AND 180");
-
-                            t.HasCheckConstraint("CK_Stations_Status", "[InfrastructureStatus] IN ('operational', 'under_construction', 'planned', 'temporarily_closed', 'permanently_closed')");
-                        });
+                    b.ToView("Stations", "MetroRead");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.StationAmenity", b =>
@@ -850,45 +915,57 @@ namespace Rail.Api.Migrations
                     b.Property<string>("StationId")
                         .HasColumnType("varchar(100)");
 
-                    b.Property<byte>("Type")
-                        .HasColumnType("tinyint");
-
-                    b.Property<bool>("IsAvailable")
+                    b.Property<bool?>("HasAtm")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("IsVerified")
+                    b.Property<bool?>("HasCoffeeShop")
                         .HasColumnType("bit");
 
-                    b.HasKey("StationId", "Type");
+                    b.Property<bool?>("HasElevator")
+                        .HasColumnType("bit");
 
-                    b.ToTable("StationAmenities", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_StationAmenities_Type", "[Type] BETWEEN 1 AND 10");
-                        });
+                    b.Property<bool?>("HasFastFood")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("HasFreeWifi")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("HasGroceryStore")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("HasParking")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("HasPolice")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("HasPrayerRoom")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("HasRestroom")
+                        .HasColumnType("bit");
+
+                    b.HasKey("StationId");
+
+                    b.ToTable((string)null);
+
+                    b.ToView("StationAmenities", "MetroRead");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.StationEntrance", b =>
                 {
                     b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("AddressEn")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<string>("AddressFa")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
 
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
-                    b.Property<bool?>("IsStepFree")
+                    b.Property<bool?>("EscalatorDown")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("EscalatorUp")
                         .HasColumnType("bit");
 
                     b.Property<decimal?>("Latitude")
@@ -899,28 +976,17 @@ namespace Rail.Api.Migrations
                         .HasPrecision(10, 7)
                         .HasColumnType("decimal(10,7)");
 
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("NameFa")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
                     b.Property<string>("StationId")
                         .IsRequired()
                         .HasColumnType("varchar(100)");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("StationId", "Code")
-                        .IsUnique();
+                    b.HasIndex("StationId");
 
-                    b.ToTable("StationEntrances", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_StationEntrances_Coordinates", "([Latitude] IS NULL AND [Longitude] IS NULL) OR\n([Latitude] IS NOT NULL AND [Longitude] IS NOT NULL AND [Latitude] BETWEEN -90 AND 90 AND [Longitude] BETWEEN -180 AND 180)");
-                        });
+                    b.ToTable((string)null);
+
+                    b.ToView("StationEntrances", "MetroRead");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.StationLine", b =>
@@ -938,10 +1004,12 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("LineId");
 
-                    b.ToTable("StationLines", "Metro");
+                    b.ToTable((string)null);
+
+                    b.ToView("StationLines", "MetroRead");
                 });
 
-            modelBuilder.Entity("Rail.Api.Models.Metro.TrackSegment", b =>
+            modelBuilder.Entity("Rail.Api.Models.Metro.StationRecord", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -949,25 +1017,67 @@ namespace Rail.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("Latitude")
+                        .HasPrecision(10, 7)
+                        .HasColumnType("decimal(10,7)");
+
+                    b.Property<decimal>("Longitude")
+                        .HasPrecision(10, 7)
+                        .HasColumnType("decimal(10,7)");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("NameFa")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Stations", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.TimeDistance", b =>
+                {
+                    b.Property<short>("ScheduleGroupId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("DayTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<short>("FromStopSequence")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("TravelSeconds")
+                        .HasColumnType("int");
+
+                    b.HasKey("ScheduleGroupId", "DayTypeId", "FromStopSequence");
+
+                    b.ToTable("TimeDistance", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.TrackSegment", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
                     b.Property<string>("FromStationId")
                         .IsRequired()
                         .HasColumnType("varchar(100)");
 
+                    b.Property<bool>("IsOperational")
+                        .HasColumnType("bit");
+
                     b.Property<string>("RouteId")
                         .IsRequired()
                         .HasColumnType("varchar(100)");
-
-                    b.Property<string>("SourceId")
-                        .IsRequired()
-                        .HasMaxLength(220)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(220)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(30)");
 
                     b.Property<string>("ToStationId")
                         .IsRequired()
@@ -977,19 +1087,13 @@ namespace Rail.Api.Migrations
 
                     b.HasIndex("RouteId");
 
-                    b.HasIndex("SourceId")
-                        .IsUnique();
+                    b.HasIndex("FromStationId", "IsOperational");
 
-                    b.HasIndex("FromStationId", "Status");
+                    b.HasIndex("ToStationId", "IsOperational");
 
-                    b.HasIndex("ToStationId", "Status");
+                    b.ToTable((string)null);
 
-                    b.ToTable("TrackSegments", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_TrackSegments_Endpoints", "[FromStationId] <> [ToStationId]");
-
-                            t.HasCheckConstraint("CK_TrackSegments_Status", "[Status] IN ('operational', 'under_construction', 'planned', 'temporarily_closed', 'permanently_closed')");
-                        });
+                    b.ToView("TrackSegments", "MetroRead");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.TrackSegmentPoint", b =>
@@ -1025,12 +1129,6 @@ namespace Rail.Api.Migrations
                     b.Property<short>("Id")
                         .HasColumnType("smallint");
 
-                    b.Property<string>("Confidence")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(20)");
-
                     b.Property<byte>("FromLineId")
                         .HasColumnType("tinyint");
 
@@ -1061,11 +1159,58 @@ namespace Rail.Api.Migrations
                     b.HasIndex("StationId", "FromLineId", "ToLineId", "FromRouteId", "ToRouteId")
                         .IsUnique();
 
-                    b.ToTable("TransferRules", "Metro", t =>
-                        {
-                            t.HasCheckConstraint("CK_TransferRules_DifferentServices", "[FromLineId] <> [ToLineId] OR ([FromRouteId] IS NOT NULL AND [ToRouteId] IS NOT NULL AND [FromRouteId] <> [ToRouteId])");
+                    b.ToTable((string)null);
 
-                            t.HasCheckConstraint("CK_TransferRules_WalkSeconds", "[WalkSeconds] >= 0");
+                    b.ToView("TransferRules", "MetroRead");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.TravelTimeRule", b =>
+                {
+                    b.Property<short>("ScheduleGroupId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("DayTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<short>("FromStopSequence")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("NextTripIsExpress")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("ExtraSeconds")
+                        .HasColumnType("int");
+
+                    b.HasKey("ScheduleGroupId", "DayTypeId", "FromStopSequence", "NextTripIsExpress");
+
+                    b.ToTable("TravelTimeRules", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.Metro.TripDeparture", b =>
+                {
+                    b.Property<long>("Id")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("DayTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("DepartureDayOffset")
+                        .HasColumnType("tinyint");
+
+                    b.Property<TimeOnly>("DepartureTime")
+                        .HasColumnType("time");
+
+                    b.Property<short>("ScheduleGroupId")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Trips", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
                         });
                 });
 
@@ -1150,15 +1295,13 @@ namespace Rail.Api.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Rail.Api.Models.Metro.FarePrice", b =>
+            modelBuilder.Entity("Rail.Api.Models.Metro.BoardingPositionDestination", b =>
                 {
-                    b.HasOne("Rail.Api.Models.Metro.FareProduct", "FareProduct")
-                        .WithMany("Prices")
-                        .HasForeignKey("FareProductId")
-                        .OnDelete(DeleteBehavior.NoAction)
+                    b.HasOne("Rail.Api.Models.Metro.BoardingPosition", null)
+                        .WithMany("Destinations")
+                        .HasForeignKey("BoardingPositionId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.Navigation("FareProduct");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.FavoriteStation", b =>
@@ -1178,17 +1321,6 @@ namespace Rail.Api.Migrations
                     b.Navigation("Station");
 
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("Rail.Api.Models.Metro.HolidayEvent", b =>
-                {
-                    b.HasOne("Rail.Api.Models.Metro.ServiceCalendarDate", "CalendarDate")
-                        .WithMany("HolidayEvents")
-                        .HasForeignKey("ServiceDate")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("CalendarDate");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.MetroRoute", b =>
@@ -1272,6 +1404,7 @@ namespace Rail.Api.Migrations
                     b.HasOne("Rail.Api.Models.Metro.ServiceDayType", "DayType")
                         .WithMany()
                         .HasForeignKey("DayTypeCode")
+                        .HasPrincipalKey("Code")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -1346,17 +1479,6 @@ namespace Rail.Api.Migrations
                     b.Navigation("Alert");
 
                     b.Navigation("Station");
-                });
-
-            modelBuilder.Entity("Rail.Api.Models.Metro.ServiceCalendarDate", b =>
-                {
-                    b.HasOne("Rail.Api.Models.Metro.ServiceDayType", "DayType")
-                        .WithMany()
-                        .HasForeignKey("DayTypeCode")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.Navigation("DayType");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.StationAmenity", b =>
@@ -1480,9 +1602,9 @@ namespace Rail.Api.Migrations
                     b.Navigation("Recipients");
                 });
 
-            modelBuilder.Entity("Rail.Api.Models.Metro.FareProduct", b =>
+            modelBuilder.Entity("Rail.Api.Models.Metro.BoardingPosition", b =>
                 {
-                    b.Navigation("Prices");
+                    b.Navigation("Destinations");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.MetroLine", b =>
@@ -1512,11 +1634,6 @@ namespace Rail.Api.Migrations
                     b.Navigation("Lines");
 
                     b.Navigation("Stations");
-                });
-
-            modelBuilder.Entity("Rail.Api.Models.Metro.ServiceCalendarDate", b =>
-                {
-                    b.Navigation("HolidayEvents");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.Station", b =>

@@ -15,8 +15,8 @@ SCALE_Y = 111320
 
 # Shared interchange coordinates can lie on another line's platform. Keep the
 # default strict and permit only this measured Line 4 / Line 5 interchange offset.
-def snap_limit(line, station_id):
-    return 400 if (line, station_id) == (4, 'eram-e-sabz') else 300
+def snap_limit(connection, endpoint):
+    return connection.get(f'{endpoint}SnapMeters', 300)
 
 
 def xy(p):
@@ -186,14 +186,16 @@ def main():
         reverse = connection['fromStationId'] != pair[1]
         if pair not in cache:
             start, end = (connection['to'], connection['from']) if reverse else (connection['from'], connection['to'])
-            start_radius, end_radius = snap_limit(line, pair[1]), snap_limit(line, pair[2])
+            start_radius, end_radius = snap_limit(connection, 'from'), snap_limit(connection, 'to')
+            if reverse:
+                start_radius, end_radius = end_radius, start_radius
             # Use the same nearest track anchor for both sides of this interchange,
             # keeping adjacent connections attached to one platform position.
             cache[pair] = graphs[line].path(start, end, start_radius, end_radius,
                 start_limit=1 if start_radius > 300 else 12,
                 end_limit=1 if end_radius > 300 else 12)
         result, reason = cache[pair]
-        entry = {key: connection[key] for key in ('id', 'sourceId', 'routeId', 'lineId', 'fromStationId', 'toStationId')}
+        entry = {key: connection[key] for key in ('id', 'routeId', 'lineId', 'fromStationId', 'toStationId')}
         if result:
             coords, metrics = result
             if reverse:

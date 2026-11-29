@@ -197,7 +197,8 @@ proxy target.
 
 Station markers and metro lines use the API snapshot and downloaded local cache.
 A fresh install needs an initial successful API load before these overlays are
-available offline.
+available offline. The numeric-ID upgrade needs one successful refresh before
+a previously downloaded slug-based snapshot can be replaced.
 
 At app startup, when no usable downloaded local snapshot exists, the client makes one request to
 `GET /api/network/load-cached-data` (**Load Cached Data**). The versioned snapshot
@@ -264,7 +265,7 @@ Every app launch requests `GET /api/timetable/TimeTableCache` with `dateTime` se
 to the current minute's start, in UTC (converted to Tehran by the API). This
 matches the timetable's minute precision, including zero-dwell arrivals. Its
 validated response replaces the separate
-`rail.timetable.v1:` localStorage snapshot and the shared in-memory copy. Network
+`rail.timetable.v2:` localStorage snapshot and the shared in-memory copy. Network
 metadata retains its independent 24-hour policy.
 
 While the Stations page is visible, requests start at the next wall-clock minute

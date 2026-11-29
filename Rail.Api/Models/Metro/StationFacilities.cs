@@ -17,13 +17,20 @@ public enum AmenityType : byte
     Police = 10
 }
 
-[PrimaryKey(nameof(StationId), nameof(Type))]
+[PrimaryKey(nameof(StationId))]
 public sealed class StationAmenity
 {
     public required string StationId { get; set; }
-    public AmenityType Type { get; set; }
-    public bool IsAvailable { get; set; }
-    public bool IsVerified { get; set; }
+    public bool? HasRestroom { get; set; }
+    public bool? HasElevator { get; set; }
+    public bool? HasAtm { get; set; }
+    public bool? HasCoffeeShop { get; set; }
+    public bool? HasFastFood { get; set; }
+    public bool? HasGroceryStore { get; set; }
+    public bool? HasFreeWifi { get; set; }
+    public bool? HasPrayerRoom { get; set; }
+    public bool? HasParking { get; set; }
+    public bool? HasPolice { get; set; }
     public Station Station { get; set; } = null!;
 }
 
@@ -32,12 +39,9 @@ public sealed class StationEntrance
     public int Id { get; set; }
     public required string StationId { get; set; }
     [MaxLength(50)] public required string Code { get; set; }
-    [MaxLength(200)] public required string NameFa { get; set; }
-    [MaxLength(200)] public string? NameEn { get; set; }
-    [MaxLength(500)] public string? AddressFa { get; set; }
-    [MaxLength(500)] public string? AddressEn { get; set; }
     [Precision(10, 7)] public decimal? Latitude { get; set; }
     [Precision(10, 7)] public decimal? Longitude { get; set; }
-    public bool? IsStepFree { get; set; }
+    public bool? EscalatorUp { get; set; }
+    public bool? EscalatorDown { get; set; }
     public Station Station { get; set; } = null!;
 }

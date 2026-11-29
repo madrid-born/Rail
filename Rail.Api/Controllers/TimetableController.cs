@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Rail.Api.Models;
+using Rail.Api.Models.Metro;
 using Rail.Api.Services;
 
 namespace Rail.Api.Controllers;
@@ -54,14 +55,14 @@ public sealed class TimetableController(AppDbContext db, TimeProvider clock, Tim
     }
 
     [HttpGet("day-types")]
-    public Task<DayTypeInfo[]> DayTypes(CancellationToken cancellationToken) => db.ServiceDayTypes.AsNoTracking()
-        .OrderBy(d => d.Code).Select(d => new DayTypeInfo(d.Code, d.Description)).ToArrayAsync(cancellationToken);
+    public Task<DayTypeInfo[]> DayTypes(CancellationToken cancellationToken) => db.ServiceDayTypes.AsNoTracking().Where(day => day.IsOperational)
+        .OrderBy(d => d.Id).Select(d => new DayTypeInfo(d.Id, d.Code, d.Description)).ToArrayAsync(cancellationToken);
 
     [HttpGet("schedule-groups")]
     public Task<ScheduleGroupInfo[]> ScheduleGroups([FromQuery] byte? lineId, CancellationToken cancellationToken) =>
         db.ScheduleGroups.AsNoTracking().Where(g => lineId == null || g.Route.LineId == lineId)
             .OrderBy(g => g.Route.LineId).ThenBy(g => g.Id)
-            .Select(g => new ScheduleGroupInfo(g.Id, g.RouteId, g.Route.LineId, g.ScheduleKey,
+            .Select(g => new ScheduleGroupInfo(g.Id, g.RouteId, g.Route.LineId,
                 g.IsBranchService, g.FromTerminalId, g.ToTerminalId)).ToArrayAsync(cancellationToken);
 
     [HttpGet("schedule-groups/{groupId}/trips")]
@@ -77,7 +78,7 @@ public sealed class TimetableController(AppDbContext db, TimeProvider clock, Tim
             return NotFound();
 
         var serviceDate = date ?? DateOnly.FromDateTime(TehranTime.Now(clock));
-        var dayType = await db.GetServiceDayTypeCodeAsync(serviceDate, cancellationToken);
+        var dayType = ServiceDayType.DefaultCodeFor(serviceDate);
         var trips = await db.ScheduledTrips.AsNoTracking()
             .Where(t => t.ScheduleGroupId == groupId && t.DayTypeCode == dayType
                 && (after == null || t.DepartureDayOffset > 0 || t.DepartureTime >= after))
@@ -95,12 +96,15 @@ public sealed class TimetableController(AppDbContext db, TimeProvider clock, Tim
         var trip = await db.ScheduledTrips.AsNoTracking().Where(t => t.Id == tripId)
             .Select(t => new TripDetails(t.Id, t.ScheduleGroupId, t.ScheduleGroup.RouteId, t.ScheduleGroup.Route.LineId,
                 t.DayTypeCode, t.DirectionStationId, t.OriginStationId, t.DestinationStationId, t.IsExpress,
-                t.DepartureTime, t.DepartureDayOffset, t.ArrivalTime, t.ArrivalDayOffset,
-                t.StopTimes.OrderBy(s => s.Sequence).Select(s => new TripStopInfo(s.Sequence, s.StationId,
-                    s.Station.NameFa, s.Station.NameEn, s.ArrivalTime, s.ArrivalDayOffset,
-                    s.DepartureTime, s.DepartureDayOffset)).ToArray()))
+                t.DepartureTime, t.DepartureDayOffset, t.ArrivalTime, t.ArrivalDayOffset, Array.Empty<TripStopInfo>()))
             .SingleOrDefaultAsync(cancellationToken);
-        return trip is null ? NotFound() : trip;
+        if (trip is null) return NotFound();
+
+        var stops = await db.ScheduledStopTimes.AsNoTracking().Where(s => s.TripId == tripId)
+            .OrderBy(s => s.Sequence).Select(s => new TripStopInfo(s.Sequence, s.StationId,
+                s.Station.NameFa, s.Station.NameEn, s.ArrivalTime, s.ArrivalDayOffset,
+                s.DepartureTime, s.DepartureDayOffset)).ToArrayAsync(cancellationToken);
+        return trip with { Stops = stops };
     }
 
     // TODO : For live arrivals, choose an official operator feed and match its service-date trip IDs to these schedules.
@@ -110,8 +114,8 @@ public sealed class TimetableController(AppDbContext db, TimeProvider clock, Tim
     // Mark unavailable readings as unknown and avoid predicting occupancy from the published timetable alone.
 }
 
-public sealed record DayTypeInfo(string Code, string Description);
-public sealed record ScheduleGroupInfo(short Id, string RouteId, byte LineId, string ScheduleKey, bool IsBranchService,
+public sealed record DayTypeInfo(int Id, string Code, string Description);
+public sealed record ScheduleGroupInfo(short Id, string RouteId, byte LineId, bool IsBranchService,
     string FromTerminalId, string ToTerminalId);
 public sealed record ScheduleGroupTimetable(short ScheduleGroupId, DateOnly ServiceDate, string DayTypeCode, TripSummary[] Trips);
 public sealed record TripSummary(long Id, string DirectionStationId, string OriginStationId, string DestinationStationId,
@@ -120,4 +124,4 @@ public sealed record TripDetails(long Id, short ScheduleGroupId, string RouteId,
     string DirectionStationId, string OriginStationId, string DestinationStationId, bool IsExpress, TimeOnly DepartureTime,
     byte DepartureDayOffset, TimeOnly ArrivalTime, byte ArrivalDayOffset, TripStopInfo[] Stops);
 public sealed record TripStopInfo(short Sequence, string StationId, string NameFa, string NameEn, TimeOnly ArrivalTime,
-    byte ArrivalDayOffset, TimeOnly? DepartureTime, byte? DepartureDayOffset);
+    short ArrivalDayOffset, TimeOnly? DepartureTime, byte? DepartureDayOffset);

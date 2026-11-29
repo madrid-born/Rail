@@ -24,8 +24,8 @@ public sealed class FavoritesController(AppDbContext db, UserManager<Application
             .ToArrayAsync(cancellationToken);
     }
 
-    [HttpPut("{stationId}")]
-    public async Task<IActionResult> Add(string stationId, CancellationToken cancellationToken)
+    [HttpPut("{stationId:int}")]
+    public async Task<IActionResult> Add(int stationId, CancellationToken cancellationToken)
     {
         var user = await users.GetUserAsync(User);
         if (user is null)
@@ -33,13 +33,13 @@ public sealed class FavoritesController(AppDbContext db, UserManager<Application
 
         var addedAt = clock.GetUtcNow();
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO [Metro].[FavoriteStations] ([UserId], [StationId], [AddedAtUtc])
+            INSERT INTO [app].[MetroFavoriteStations] ([UserId], [StationId], [AddedAtUtc])
             SELECT u.[Id], s.[Id], {addedAt}
             FROM [Identity].[AspNetUsers] AS u WITH (HOLDLOCK)
             CROSS JOIN [Metro].[Stations] AS s WITH (HOLDLOCK)
             WHERE u.[Id] = {user.Id} AND s.[Id] = {stationId}
               AND NOT EXISTS (
-                  SELECT 1 FROM [Metro].[FavoriteStations] AS f WITH (UPDLOCK, HOLDLOCK)
+                  SELECT 1 FROM [app].[MetroFavoriteStations] AS f WITH (UPDLOCK, HOLDLOCK)
                   WHERE f.[UserId] = u.[Id] AND f.[StationId] = s.[Id]
               )
             """, cancellationToken);
@@ -49,18 +49,20 @@ public sealed class FavoritesController(AppDbContext db, UserManager<Application
         if (!await db.Users.AnyAsync(u => u.Id == user.Id, cancellationToken))
             return Unauthorized();
 
-        return await db.Stations.AnyAsync(s => s.Id == stationId, cancellationToken) ? NoContent() : NotFound();
+        return await db.StationRecords.AnyAsync(s => s.Id == stationId, cancellationToken) ? NoContent() : NotFound();
     }
 
-    [HttpDelete("{stationId}")]
-    public async Task<IActionResult> Remove(string stationId, CancellationToken cancellationToken)
+    [HttpDelete("{stationId:int}")]
+    public async Task<IActionResult> Remove(int stationId, CancellationToken cancellationToken)
     {
         var user = await users.GetUserAsync(User);
         if (user is null)
             return Unauthorized();
 
-        await db.FavoriteStations.Where(f => f.UserId == user.Id && f.StationId == stationId)
-            .ExecuteDeleteAsync(cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM [app].[MetroFavoriteStations]
+            WHERE [UserId] = {user.Id} AND [StationId] = {stationId}
+            """, cancellationToken);
         return NoContent();
     }
 }

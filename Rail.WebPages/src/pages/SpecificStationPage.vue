@@ -102,20 +102,18 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
       <template v-if="details">
         <h3>امکانات</h3>
         <ul v-if="details.amenities.length" class="amenities">
-          <li v-for="amenity in details.amenities" :key="amenity.type" :class="amenity.isAvailable ? 'available' : 'unavailable'">
+          <li v-for="amenity in details.amenities" :key="amenity.type" :class="{ available: amenity.isAvailable === true, unavailable: amenity.isAvailable === false }">
             <strong>{{ amenityNames[amenity.type] ?? 'سایر امکانات' }}</strong>
-            <span>{{ amenity.isAvailable ? 'موجود' : 'ناموجود' }} · {{ amenity.isVerified ? 'تأییدشده' : 'تأییدنشده' }}</span>
+            <span>{{ amenity.isAvailable == null ? 'نامشخص' : amenity.isAvailable ? 'موجود' : 'ناموجود' }}</span>
           </li>
         </ul>
         <p v-else>اطلاعات امکانات این ایستگاه هنوز ثبت نشده است.</p>
         <h3>ورودی‌ها</h3>
         <ul v-if="details.entrances.length" class="entrances">
-          <li v-for="entrance in details.entrances" :key="entrance.code" :class="{ available: entrance.isStepFree === true, unavailable: entrance.isStepFree === false }">
-            <strong>{{ entrance.nameFa }} <span dir="ltr">({{ entrance.code }})</span></strong>
-            <p v-if="entrance.nameEn" lang="en">{{ entrance.nameEn }}</p>
-            <p v-if="entrance.addressFa">{{ entrance.addressFa }}</p>
-            <p v-if="entrance.addressEn" lang="en">{{ entrance.addressEn }}</p>
-            <p>دسترسی بدون پله: {{ entrance.isStepFree === null ? 'نامشخص' : entrance.isStepFree ? 'دارد' : 'ندارد' }}</p>
+          <li v-for="entrance in details.entrances" :key="entrance.code">
+            <strong>ورودی <span dir="ltr">{{ entrance.code }}</span></strong>
+            <p>پله‌برقی به سمت خیابان: {{ entrance.escalatorUp == null ? 'نامشخص' : entrance.escalatorUp ? 'دارد' : 'ندارد' }}</p>
+            <p>پله‌برقی به سمت ایستگاه: {{ entrance.escalatorDown == null ? 'نامشخص' : entrance.escalatorDown ? 'دارد' : 'ندارد' }}</p>
             <p v-if="entrance.latitude !== null && entrance.longitude !== null" dir="ltr">{{ entrance.latitude }}, {{ entrance.longitude }}</p>
           </li>
         </ul>

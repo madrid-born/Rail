@@ -32,12 +32,9 @@ public sealed class JourneyPlanner(AppDbContext db)
         var startDate = DateOnly.FromDateTime(start);
         var firstDate = startDate.AddDays(-Math.Min(maxOffset, startDate.DayNumber));
         var lastDate = DateOnly.FromDateTime(end);
-        var overrides = await db.ServiceCalendarDates.AsNoTracking()
-            .Where(d => d.ServiceDate >= firstDate && d.ServiceDate <= lastDate)
-            .ToDictionaryAsync(d => d.ServiceDate, d => d.DayTypeCode, cancellationToken);
         var datesByType = Enumerable.Range(firstDate.DayNumber, lastDate.DayNumber - firstDate.DayNumber + 1)
             .Select(DateOnly.FromDayNumber)
-            .ToLookup(date => overrides.TryGetValue(date, out var code) ? code : serviceDays?.GetValueOrDefault(date) ?? ServiceDayType.DefaultCodeFor(date));
+            .ToLookup(date => serviceDays?.GetValueOrDefault(date) ?? ServiceDayType.DefaultCodeFor(date));
         var dayTypes = datesByType.Select(group => group.Key).ToArray();
 
         var stops = await db.ScheduledStopTimes.AsNoTracking()
@@ -46,9 +43,9 @@ public sealed class JourneyPlanner(AppDbContext db)
             .Select(s => new TimedStop(s.TripId, s.Trip.DayTypeCode, s.Trip.ScheduleGroup.RouteId,
                 s.Trip.ScheduleGroup.Route.LineId, s.Trip.DirectionStationId, s.Trip.IsExpress, s.StationId,
                 s.ArrivalTime, s.ArrivalDayOffset, s.DepartureTime, s.DepartureDayOffset,
-                s.Station.InfrastructureStatus == "operational"
+                s.Station.IsOperational
                     && s.Station.Lines.Any(l => l.IsOperational && l.LineId == s.Trip.ScheduleGroup.Route.LineId)
-                    && s.Trip.ScheduleGroup.Route.Stops.Any(rs => rs.StationId == s.StationId && rs.Status == "operational")))
+                    && s.Trip.ScheduleGroup.Route.Stops.Any(rs => rs.StationId == s.StationId && rs.IsOperational)))
             .ToArrayAsync(cancellationToken);
         var transferRules = (await db.TransferRules.AsNoTracking().ToArrayAsync(cancellationToken))
             .ToLookup(r => (r.StationId, r.FromLineId, r.ToLineId));
@@ -229,7 +226,7 @@ public sealed class JourneyPlanner(AppDbContext db)
             .FirstOrDefault();
         return rule is null
             ? new TransferInfo(fallbackSeconds, "estimated", true)
-            : new TransferInfo(rule.WalkSeconds, rule.Confidence, false);
+            : new TransferInfo(rule.WalkSeconds, "stored", false);
     }
 
     private static JourneyLeg[] ReadLegs(Label label)
@@ -328,7 +325,7 @@ public sealed class JourneyPlanner(AppDbContext db)
     }
 
     private sealed record TimedStop(long TripId, string DayTypeCode, string RouteId, byte LineId,
-        string DirectionStationId, bool IsExpress, string StationId, TimeOnly Arrival, byte ArrivalOffset,
+        string DirectionStationId, bool IsExpress, string StationId, TimeOnly Arrival, short ArrivalOffset,
         TimeOnly? Departure, byte? DepartureOffset, bool CanUseStation)
     {
         public long ArrivalTicks => ArrivalOffset * TimeSpan.TicksPerDay + Arrival.Ticks;

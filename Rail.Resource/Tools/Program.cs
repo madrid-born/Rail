@@ -27,9 +27,11 @@ switch (args[0])
     case "export":
         var segments = await db.TrackSegments.AsNoTracking().OrderBy(s => s.Id).Select(s => new
         {
-            s.Id, s.SourceId, s.RouteId, s.Route.LineId, s.FromStationId, s.ToStationId,
+            s.Id, s.RouteId, s.Route.LineId, s.FromStationId, s.ToStationId,
             from = new[] { s.FromStation.Longitude, s.FromStation.Latitude },
-            to = new[] { s.ToStation.Longitude, s.ToStation.Latitude }
+            to = new[] { s.ToStation.Longitude, s.ToStation.Latitude },
+            fromSnapMeters = s.Route.LineId == 4 && s.FromStation.NameEn == "Eram-e Sabz" ? 400 : 300,
+            toSnapMeters = s.Route.LineId == 4 && s.ToStation.NameEn == "Eram-e Sabz" ? 400 : 300
         }).ToArrayAsync();
         await File.WriteAllTextAsync(args[1], JsonSerializer.Serialize(segments, json));
         Console.WriteLine($"Exported {segments.Length} connections.");
@@ -74,6 +76,6 @@ static double Gap(decimal[] point, Station station)
 }
 
 static double SnapLimit(TrackSegment segment, Station station) =>
-    segment.Route.LineId == 4 && station.Id == "eram-e-sabz" ? 401 : 301;
+    segment.Route.LineId == 4 && station.NameEn == "Eram-e Sabz" ? 401 : 301;
 
 record PathImport(int Id, string FromStationId, string ToStationId, decimal[][] Coordinates);

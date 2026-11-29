@@ -45,27 +45,6 @@ public sealed class ServiceAlertStation
     public Station Station { get; set; } = null!;
 }
 
-public sealed class FareProduct
-{
-    public int Id { get; set; }
-    [Unicode(false), MaxLength(50)] public required string Code { get; set; }
-    [MaxLength(200)] public required string NameFa { get; set; }
-    [MaxLength(200)] public string? NameEn { get; set; }
-    [MaxLength(1000)] public string? DescriptionFa { get; set; }
-    [MaxLength(1000)] public string? DescriptionEn { get; set; }
-    public ICollection<FarePrice> Prices { get; } = new List<FarePrice>();
-}
-
-[PrimaryKey(nameof(FareProductId), nameof(EffectiveFrom))]
-public sealed class FarePrice
-{
-    public int FareProductId { get; set; }
-    public DateOnly EffectiveFrom { get; set; }
-    public long AmountRials { get; set; }
-    [MaxLength(500)] public string? SourceUrl { get; set; }
-    public FareProduct FareProduct { get; set; } = null!;
-}
-
 [PrimaryKey(nameof(UserId), nameof(StationId))]
 public sealed class FavoriteStation
 {

@@ -7,7 +7,6 @@ public sealed class ScheduleGroup
 {
     public short Id { get; set; }
     public required string RouteId { get; set; }
-    [Unicode(false), MaxLength(10)] public required string ScheduleKey { get; set; }
     public bool IsBranchService { get; set; }
     public required string FromTerminalId { get; set; }
     public required string ToTerminalId { get; set; }
@@ -45,7 +44,7 @@ public sealed class ScheduledStopTime
     public short Sequence { get; set; }
     public required string StationId { get; set; }
     public TimeOnly ArrivalTime { get; set; }
-    public byte ArrivalDayOffset { get; set; }
+    public short ArrivalDayOffset { get; set; }
     public TimeOnly? DepartureTime { get; set; }
     public byte? DepartureDayOffset { get; set; }
     public ScheduledTrip Trip { get; set; } = null!;
@@ -58,8 +57,11 @@ public sealed class ServiceDayType
     public const string Thursday = "thursday";
     public const string FridayOrHoliday = "friday";
 
-    [Key, Unicode(false), MaxLength(30)] public required string Code { get; set; }
+    public int Id { get; set; }
+    [Unicode(false), MaxLength(30)] public required string Code { get; set; }
     [MaxLength(300)] public required string Description { get; set; }
+
+    public bool IsOperational { get; set; } = true;
 
     public static string DefaultCodeFor(DateOnly date) => date.DayOfWeek switch
     {
@@ -67,23 +69,4 @@ public sealed class ServiceDayType
         DayOfWeek.Friday => FridayOrHoliday,
         _ => SaturdayToWednesday
     };
-}
-
-public sealed class ServiceCalendarDate
-{
-    [Key] public DateOnly ServiceDate { get; set; }
-    public required string DayTypeCode { get; set; }
-    public bool IsOfficialHoliday { get; set; }
-    [MaxLength(100)] public string? Source { get; set; }
-    public DateTimeOffset? VerifiedAtUtc { get; set; }
-    public ServiceDayType DayType { get; set; } = null!;
-    public ICollection<HolidayEvent> HolidayEvents { get; } = new List<HolidayEvent>();
-}
-
-public sealed class HolidayEvent
-{
-    [MaxLength(100)] public required string Id { get; set; }
-    public DateOnly ServiceDate { get; set; }
-    [MaxLength(500)] public required string Title { get; set; }
-    public ServiceCalendarDate CalendarDate { get; set; } = null!;
 }

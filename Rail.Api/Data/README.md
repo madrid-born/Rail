@@ -1,22 +1,33 @@
 # Metro data
 
-`Rail` is the API database. The existing `Metro` LocalDB database is the navigation data source. The first EF Core migration creates the `Metro` schema for application data and the `Identity` schema for accounts in `Rail`.
-
-From the repository root, apply the migration and import into the empty local `Rail` database.
+Use the explicitly selected database when running migrations. For the local `Rail5` database:
 
 ```powershell
-dotnet ef database update --project Rail.Api/Rail.Api.csproj --context AppDbContext
-sqlcmd -S '(localdb)\MSSQLLocalDB' -d Rail -E -C -b -i Rail.Api/Data/ImportLegacyMetro.sql
+$railConnection = 'Server=(LocalDb)\MSSQLLocalDB;Database=Rail5;Trusted_Connection=True;TrustServerCertificate=True;'
+dotnet ef database update --project Rail.Api --connection $railConnection
 ```
 
-The first command uses the configured `ConnectionStrings:DefaultConnection` and requires the `dotnet-ef` tool. The migrations also seed under-construction lines 8–11 and use shared station IDs at interchanges. The import requires both databases on the same SQL Server instance. It reads the source in place, copies the network and timetable in a single transaction, and fills in any shared station records already referenced by the expansion.
+To seed a **fresh** local database from the older `Metro` database, first migrate it to `20261126123309_MoveNoticesToAppSchema`, run `ImportLegacyMetro.sql` against the target, then apply the remaining migrations. The import script targets the legacy tables. Both databases must be on the same SQL Server instance. Take a backup before converting an existing database. Restoring that backup is the rollback path for the Metro reconstruction.
 
-## Model conventions
+## Empty main-server database
 
-- Stations have stable IDs and Persian and English names. Station membership, ordered route stops, and track segments describe different parts of the network. Track segments can be traversed in either direction. Transfer rules are directional and can apply to a pair of lines or narrow the transfer to specific routes.
-- Schedule groups define a route and service pattern. Trips retain their advertised direction and actual origin and destination. Stop times are local wall-clock times with a day offset from the Tehran service date. Imported boarding stops use the scheduled arrival as the departure, matching the old departures view. The last stop at the destination has no departure.
-- `GetServiceDayTypeCodeAsync` checks the calendar for the requested Tehran date and otherwise uses the Saturday–Wednesday, Thursday, or Friday timetable. Official holidays in the source use the Friday timetable. Calendar dates use `DateOnly` and can be formatted in the Jalali calendar for display.
-- Station amenities record availability and verification separately. A missing amenity row means the status is unknown. Entrances can have their own locations and step-free access information.
-- An alert becomes eligible for display once published and applies during its time window. An alert with no line or station targets applies across the network. Fare prices are stored as whole Iranian rials. Use the latest effective price on or before the requested Tehran date. Favorite stations are tied to Identity accounts and are deleted with the account.
+Apply [CreateRailLiveSchema.sql](CreateRailLiveSchema.sql) when provisioning an empty `Rail_Live` database. The script checks the database name, creates the application tables, constraints, indexes, and views in a transaction, and leaves the tables empty. This schema-only baseline leaves out EF migration history. Use separately reviewed schema-only scripts for later changes to this database. The historical EF migrations above are for the local conversion and include data changes.
 
-The import retains stable navigation IDs and removes duplicate line and route fields in the new schema. Legacy source metadata, trip source ordinals, and formatted calendar strings remain available in the original database. Entrances, alerts, and fares start empty.
+## Compare and replace RailData
+
+These requests require a Rail administrator bearer token. They resolve the current `master` commit of [RailData](https://github.com/Pargar-Studio/RailData) and use its JSON files with physical tables in the target's `Metro` schema. Set `ConnectionStrings__RailDataComparison` to choose the target connection. Otherwise the API uses `DefaultConnection2` when present, then `DefaultConnection`. Each report identifies the database and GitHub commit.
+
+- `GET /api/admin/rail-data/schema` checks table filenames, column names, types, nullability, and unique primary keys in the GitHub rows. An empty JSON array provides no rows to validate.
+- `GET /api/admin/rail-data/differences?offset=0&limit=50` reports rows only on GitHub, rows only in SQL Server, and changed columns on shared primary keys. Counts cover all comparable tables, while the detail list is paged and `limit` is capped at 200. The report identifies incompatible tables it skipped. Use the commit in the response to tell whether GitHub changed between pages.
+- `POST /api/admin/rail-data/replace` validates the complete GitHub snapshot and replaces the target's `Metro` rows in one transaction, preserving IDs and leaving database-only rows out of the result. The response includes before and after counts. If the tables already match, the request reports `changed: false`. A schema mismatch or a reference to a removed station or line yields a conflict and rolls back the replacement.
+
+The two GET requests are read-only. GitHub bit values such as `"0"` and `"1"` and SQL bit values compare by their Boolean value. Coordinate comparison also recognizes the exact single-precision representation used by the GitHub export.
+
+## Storage conventions
+
+- Stations and routes have integer keys. Web URLs and legacy text-shaped API fields use the decimal form of those keys. The app fetches a new network and timetable snapshot when moving from the old slug format. The app derives station operation from its line memberships and track segment availability from stored geometry points.
+- Schedule groups identify the route, direction, terminal, and stopping pattern. The first ordered stop supplies the origin. Trips store departures and an integer day type ID. `TimeDistance` stores the travel seconds to the next call for each group and day type. `TravelTimeRules` adds the Line 5 exceptions when the next train from the same origin through the same service pattern is express.
+- An origin arrival is 30 seconds before departure. Intermediate stops depart 30 seconds after arrival. Terminal stops have no departure. The timetable SQL views calculate these times in Tehran local time and retain the service-day offsets across midnight.
+- The day-type table controls which schedules are enabled. The app uses the runtime holiday lookup where needed.
+- Station amenities hold nullable Boolean availability. Entrance escalators are described toward the street and toward the station. Boarding positions give the carriage and door from the front of the train and reference a train configuration that identifies the route and direction. A boarding destination with no target configuration leads toward the station entrance.
+- Route prices are stored in whole Iranian rials. Service alerts and user favorites live in the `app` schema. Favorites are deleted when their account is deleted.

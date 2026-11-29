@@ -4,9 +4,9 @@ import { apiBase } from './api';
 export interface StationDetails extends Station {
   latitude: number;
   longitude: number;
-  amenities: { type: number; isAvailable: boolean; isVerified: boolean }[];
-  entrances: { code: string; nameFa: string; nameEn: string | null; addressFa: string | null;
-    addressEn: string | null; latitude: number | null; longitude: number | null; isStepFree: boolean | null }[];
+  amenities: { type: number; isAvailable: boolean | null }[];
+  entrances: { code: string; latitude: number | null; longitude: number | null;
+    escalatorUp: boolean | null; escalatorDown: boolean | null }[];
 }
 
 const preferences = new Map<string, number>();

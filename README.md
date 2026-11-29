@@ -62,16 +62,7 @@ dotnet build Rail.Maui/Rail.Maui.csproj -f net10.0-android -p:EnableAndroidTarge
 
 ### API and database
 
-The API reads `ConnectionStrings:LocalDB` and uses the `Rail` database by default. To point it at another local database, set `ConnectionStrings__LocalDB` in the launch environment.
-
-For a fresh local database, apply the EF Core migration from the repository root. If the original `Metro` database is available on the same LocalDB instance, run the import once to populate the empty network tables. The migration requires `dotnet-ef`, and the import command uses `sqlcmd`.
-
-```powershell
-dotnet ef database update --project Rail.Api/Rail.Api.csproj --context AppDbContext
-sqlcmd -S '(localdb)\MSSQLLocalDB' -d Rail -E -C -b -i Rail.Api/Data/ImportLegacyMetro.sql
-```
-
-See the [database guide](Rail.Api/Data/README.md) for import behavior and timetable conventions.
+The API reads `ConnectionStrings:DefaultConnection`. For the local database and the legacy Metro import order, see the [database guide](Rail.Api/Data/README.md).
 
 ```powershell
 dotnet run --project Rail.Api/Rail.Api.csproj --launch-profile https

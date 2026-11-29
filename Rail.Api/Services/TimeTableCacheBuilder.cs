@@ -15,7 +15,7 @@ public sealed class TimeTableCacheBuilder(AppDbContext db, HolidayCalendar holid
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
             var boardingRoutes = (await db.MetroRoutes.AsNoTracking()
                 .Where(route => route.LineId == lineId && route.Stops.Any(stop => stop.StationId == stationId
-                    && stop.Status == "operational" && stop.Station.InfrastructureStatus == "operational"
+                    && stop.IsOperational && stop.Station.IsOperational
                     && stop.Station.Lines.Any(line => line.LineId == lineId && line.IsOperational)))
                 .Select(route => route.Id).ToArrayAsync(cancellationToken)).ToHashSet();
             var templates = await db.ScheduledTrips.AsNoTracking()
@@ -161,7 +161,7 @@ public sealed class TimeTableCacheBuilder(AppDbContext db, HolidayCalendar holid
             .ThenBy(trip => trip.ServiceDate).Select(trip => trip.Trip).ToArray();
     }
 
-    private static DateTimeOffset At(DateOnly date, TimeOnly time, byte offset) =>
+    private static DateTimeOffset At(DateOnly date, TimeOnly time, int offset) =>
         TehranTime.Local(date.AddDays(offset).ToDateTime(time));
 
     private static TimedStop[] TimedStops(DateOnly date, StopTemplate[] stops) => stops.Select(stop => new TimedStop(
@@ -192,7 +192,7 @@ public sealed class TimeTableCacheBuilder(AppDbContext db, HolidayCalendar holid
         string DirectionStationId,
         TimeOnly DepartureTime, byte DepartureDayOffset, TimeOnly ArrivalTime, byte ArrivalDayOffset, StopTemplate[] Stops);
     private sealed record StopTemplate(short Sequence, string Station, TimeOnly ArrivalTime,
-        byte ArrivalDayOffset, TimeOnly? DepartureTime, byte? DepartureDayOffset);
+        short ArrivalDayOffset, TimeOnly? DepartureTime, byte? DepartureDayOffset);
     private sealed record TimedStop(short Sequence, string Station, DateTimeOffset ArrivalAt, DateTimeOffset? DepartureAt);
     private sealed record StationTemplates(HashSet<string> BoardingRoutes, TripTemplate[] Trips);
 }

@@ -4,12 +4,12 @@ import { test } from 'node:test';
 import ts from 'typescript';
 
 const downloadedFixture = {
-  schemaVersion: 1, generatedAtUtc: '2000-01-01T00:00:00Z',
-  lines: [{ id: 1, nameFa: 'خط ۱', nameEn: 'Line 1', color: '#E0001F', routes: [{ id: 'route-1', branchCode: null }] }],
-  stations: [{ id: 'station-1', nameFa: 'ایستگاه', nameEn: 'Station', latitude: 35.7, longitude: 51.4,
+  schemaVersion: 2, generatedAtUtc: '2000-01-01T00:00:00Z',
+  lines: [{ id: 1, nameFa: 'خط ۱', nameEn: 'Line 1', color: '#E0001F', routes: [{ id: '17', branchCode: null }] }],
+  stations: [{ id: '54', nameFa: 'ایستگاه', nameEn: 'Station', latitude: 35.7, longitude: 51.4,
     infrastructureStatus: 'operational', lines: [{ lineId: 1, isOperational: true }] }],
-  routes: [{ id: 'route-1', lineId: 1, branchCode: null, stops: [
-    { stationId: 'station-1', sequence: 1, status: 'operational', nameFa: 'ایستگاه', nameEn: 'Station' },
+  routes: [{ id: '17', lineId: 1, branchCode: null, stops: [
+    { stationId: '54', sequence: 1, status: 'operational', nameFa: 'ایستگاه', nameEn: 'Station' },
   ] }],
 };
 const source = await readFile(new URL('../../Rail.WebPages/src/services/network.ts', import.meta.url), 'utf8');
@@ -17,11 +17,11 @@ const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.Modu
   .replace("import { readonly, ref, shallowReadonly, shallowRef } from 'vue';", 'const ref = value => ({ value }); const shallowRef = ref; const readonly = value => value; const shallowReadonly = readonly;')
   .replace("import { apiBase } from './api';", "const apiBase = '';");
 let instance = 0;
-const key = 'rail.network.v11:same-origin';
+const key = 'rail.network.v13:same-origin';
 test('ordered segment geometry survives caching and invalid downloaded points cannot replace it', async () => {
   const data = structuredClone(downloadedFixture);
-  data.stations.push({ ...data.stations[0], id: 'station-2', longitude: 51.42 });
-  data.segments = [{ id: 7, routeId: 'route-1', fromStationId: 'station-1', toStationId: 'station-2',
+  data.stations.push({ ...data.stations[0], id: '55', longitude: 51.42 });
+  data.segments = [{ id: 7, routeId: '17', fromStationId: '54', toStationId: '55',
     coordinates: [[51.4,35.7],[51.41,35.71],[51.42,35.7]], status: 'under_construction' }];
   globalThis.fetch = async () => ({ ok: true, json: async () => data });
   const first = await setup();
@@ -53,18 +53,18 @@ test('fresh install offline reports unavailable data without inventing stations'
   assert.equal(state.staleWarning.value, false);
 });
 
-test('a recent legacy snapshot refreshes immediately and detects construction lines from older APIs', async () => {
+test('slug-based snapshots are bypassed until a numeric snapshot can be fetched', async () => {
   const data = { ...structuredClone(downloadedFixture), segments: [] };
-  const legacyKey = 'rail.network.v10:same-origin';
-  const old = JSON.stringify({ data, savedAtUtc: new Date().toISOString() });
+  const legacyKey = 'rail.network.v12:same-origin';
+  const old = JSON.stringify({ data: { ...data, schemaVersion: 1 }, savedAtUtc: new Date().toISOString() });
   const state = await setup(new Map([[legacyKey, old]]));
   globalThis.fetch = async () => { throw new TypeError('Offline'); };
   assert.equal(await state.checkNetworkCache(), false);
-  assert.equal(state.snapshot.value.data.lines.length, 1);
+  assert.equal(state.snapshot.value, undefined);
   assert.equal(state.storage.get(legacyKey), old);
 
-  data.lines.push({ id: 8, nameFa: 'خط ۸', nameEn: 'Line 8', color: '#c67a1a', routes: [{ id: 'route-8', branchCode: null }] });
-  data.routes.push({ id: 'route-8', lineId: 8, branchCode: null, stops: [
+  data.lines.push({ id: 8, nameFa: 'خط ۸', nameEn: 'Line 8', color: '#c67a1a', routes: [{ id: '18', branchCode: null }] });
+  data.routes.push({ id: '18', lineId: 8, branchCode: null, stops: [
     { ...data.routes[0].stops[0], status: 'under_construction' },
   ] });
   globalThis.fetch = async () => ({ ok: true, json: async () => data });
@@ -108,7 +108,7 @@ test('an online snapshot remains available on an offline restart', async () => {
   globalThis.fetch = async () => ({ ok: true, json: async () => downloaded });
   const state = await setup();
   await state.checkNetworkCache();
-  assert.equal(state.snapshot.value.data.stations[0].id, 'station-1');
+  assert.equal(state.snapshot.value.data.stations[0].id, '54');
   assert.ok(state.storage.has(key));
   globalThis.fetch = async () => { throw new TypeError('No internet'); };
   const restarted = await setup(state.storage);

@@ -34,7 +34,7 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
                 .Select(RouteDetails.Projection).ToArrayAsync(cancellationToken);
             var stationIds = routes.SelectMany(route => route.Stops.Select(stop => stop.StationId)).ToHashSet();
             var stations = await db.Stations.AsNoTracking().Where(item => stationIds.Contains(item.Id))
-                .Select(item => new CachedStation(item.Id, item.NameFa, item.NameEn, item.Latitude, item.Longitude, item.InfrastructureStatus,
+                .Select(item => new CachedStation(item.Id, item.NameFa, item.NameEn, item.Latitude, item.Longitude, (item.IsOperational ? "operational" : "planned"),
                     item.Lines.Select(line => new StationLineInfo(line.LineId, line.IsOperational)).ToArray()))
                 .ToArrayAsync(cancellationToken);
             return new StationPageContext(station, lines, routes, stations);
@@ -96,14 +96,38 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
     {
         var station = await db.Stations.AsNoTracking().AsSingleQuery()
             .Where(s => s.Id == stationId)
-            .Select(s => new StationDetails(s.Id, s.NameFa, s.NameEn, s.Latitude, s.Longitude, s.InfrastructureStatus,
+            .Select(s => new StationDetailsRow(s.Id, s.NameFa, s.NameEn, s.Latitude, s.Longitude, (s.IsOperational ? "operational" : "planned"),
                 s.Lines.OrderBy(l => l.LineId).Select(l => new StationLineInfo(l.LineId, l.IsOperational)).ToArray(),
-                s.Amenities.OrderBy(a => a.Type).Select(a => new AmenityInfo(a.Type, a.IsAvailable, a.IsVerified)).ToArray(),
-                s.Entrances.OrderBy(e => e.Code).Select(e => new EntranceInfo(e.Code, e.NameFa, e.NameEn, e.AddressFa,
-                    e.AddressEn, e.Latitude, e.Longitude, e.IsStepFree)).ToArray()))
+                s.Amenities.FirstOrDefault(),
+                s.Entrances.OrderBy(e => e.Code).Select(e => new EntranceInfo(e.Code,
+                    e.Latitude, e.Longitude, e.EscalatorUp, e.EscalatorDown)).ToArray()))
             .SingleOrDefaultAsync(cancellationToken);
-        return station is null ? NotFound() : station;
+        return station is null ? NotFound() : new StationDetails(station.Id, station.NameFa, station.NameEn,
+            station.Latitude, station.Longitude, station.InfrastructureStatus, station.Lines,
+            GetAmenities(station.Amenities), station.Entrances);
     }
+
+    private static AmenityInfo[] GetAmenities(StationAmenity? amenities)
+    {
+        if (amenities is null) return [];
+        AmenityInfo[] values =
+        [
+            new(AmenityType.Restroom, amenities.HasRestroom),
+            new(AmenityType.Elevator, amenities.HasElevator),
+            new(AmenityType.Atm, amenities.HasAtm),
+            new(AmenityType.CoffeeShop, amenities.HasCoffeeShop),
+            new(AmenityType.FastFood, amenities.HasFastFood),
+            new(AmenityType.GroceryStore, amenities.HasGroceryStore),
+            new(AmenityType.FreeWifi, amenities.HasFreeWifi),
+            new(AmenityType.PrayerRoom, amenities.HasPrayerRoom),
+            new(AmenityType.Parking, amenities.HasParking),
+            new(AmenityType.Police, amenities.HasPolice),
+        ];
+        return values.Where(value => value.IsAvailable.HasValue).ToArray();
+    }
+
+    private sealed record StationDetailsRow(string Id, string NameFa, string NameEn, decimal Latitude, decimal Longitude,
+        string InfrastructureStatus, StationLineInfo[] Lines, StationAmenity? Amenities, EntranceInfo[] Entrances);
 
     [HttpGet("{stationId}/departures")]
     public async Task<ActionResult<DepartureBoard>> Departures(
@@ -123,15 +147,15 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
         var now = TehranTime.Now(clock);
         var serviceDate = date ?? DateOnly.FromDateTime(now);
         var from = after ?? (date.HasValue ? TimeOnly.MinValue : TimeOnly.FromDateTime(now));
-        var dayType = await db.GetServiceDayTypeCodeAsync(serviceDate, cancellationToken);
+        var dayType = ServiceDayType.DefaultCodeFor(serviceDate);
         var departures = await db.ScheduledStopTimes.AsNoTracking()
             .Where(s => s.StationId == station && s.Trip.DayTypeCode == dayType
                 && s.DepartureTime != null && (s.DepartureDayOffset > 0 || s.DepartureTime >= from)
                 && (lineId == null || s.Trip.ScheduleGroup.Route.LineId == lineId)
                 && (directionStationId == null || s.Trip.DirectionStationId == directionStationId)
-                && s.Station.InfrastructureStatus == "operational"
+                && s.Station.IsOperational
                 && s.Station.Lines.Any(l => l.IsOperational && l.LineId == s.Trip.ScheduleGroup.Route.LineId)
-                && s.Trip.ScheduleGroup.Route.Stops.Any(rs => rs.StationId == s.StationId && rs.Status == "operational"))
+                && s.Trip.ScheduleGroup.Route.Stops.Any(rs => rs.StationId == s.StationId && rs.IsOperational))
             .OrderBy(s => s.DepartureDayOffset).ThenBy(s => s.DepartureTime).ThenBy(s => s.TripId).ThenBy(s => s.Sequence)
             .Take(limit)
             .Select(s => new DepartureInfo(s.TripId, s.Trip.ScheduleGroup.RouteId, s.Trip.ScheduleGroup.Route.LineId,
@@ -141,13 +165,25 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
         return new DepartureBoard(station, serviceDate, dayType, departures);
     }
 
+    [HttpGet("{stationId:int}/boarding-positions")]
+    public async Task<ActionResult<BoardingPosition[]>> BoardingPositions(
+        int stationId, CancellationToken cancellationToken)
+    {
+        if (!await db.StationRecords.AnyAsync(station => station.Id == stationId, cancellationToken)) return NotFound();
+
+        return await db.BoardingPositions.AsNoTracking().Include(position => position.Destinations)
+            .Where(position => position.StationId == stationId).OrderBy(position => position.TrainConfigurationId)
+            .ThenBy(position => position.CarriageNumber)
+            .ThenBy(position => position.DoorNumber).ThenBy(position => position.Id).ToArrayAsync(cancellationToken);
+    }
+
     // TODO : For indoor routing, obtain surveyed entrance, platform and corridor geometry with elevator/stair
     // edges, accessible directions and opening hours. Straight-line distance is only useful for finding nearby stations.
     // TODO : Decide how station edits are verified and who can publish them. Require a staff policy, source attribution,
     // optimistic concurrency and an audit trail before adding write endpoints for station details and accessibility.
 
     private IQueryable<Station> FilterStations(byte? lineId, bool operationalOnly) =>
-        db.Stations.AsNoTracking().Where(s => (!operationalOnly || s.InfrastructureStatus == "operational")
+        db.Stations.AsNoTracking().Where(s => (!operationalOnly || s.IsOperational)
             && (lineId == null || s.Lines.Any(l => l.LineId == lineId && (!operationalOnly || l.IsOperational))));
 
     private sealed record StationPageContext(StationDetails Station, LineInfo[] Lines, RouteDetails[] Routes, CachedStation[] Stations);
@@ -172,15 +208,15 @@ public sealed record StationSummary(string Id, string NameFa, string NameEn, dec
     string InfrastructureStatus, StationLineInfo[] Lines)
 {
     internal static readonly Expression<Func<Station, StationSummary>> Projection =
-        s => new StationSummary(s.Id, s.NameFa, s.NameEn, s.Latitude, s.Longitude, s.InfrastructureStatus,
+        s => new StationSummary(s.Id, s.NameFa, s.NameEn, s.Latitude, s.Longitude, (s.IsOperational ? "operational" : "planned"),
             s.Lines.OrderBy(l => l.LineId).Select(l => new StationLineInfo(l.LineId, l.IsOperational)).ToArray());
 }
 
 public sealed record StationLineInfo(byte LineId, bool IsOperational);
 public sealed record NearbyStation(StationSummary Station, double DistanceMeters);
-public sealed record AmenityInfo(AmenityType Type, bool IsAvailable, bool IsVerified);
-public sealed record EntranceInfo(string Code, string NameFa, string? NameEn, string? AddressFa, string? AddressEn,
-    decimal? Latitude, decimal? Longitude, bool? IsStepFree);
+public sealed record AmenityInfo(AmenityType Type, bool? IsAvailable);
+public sealed record EntranceInfo(string Code, decimal? Latitude, decimal? Longitude,
+    bool? EscalatorUp, bool? EscalatorDown);
 public sealed record StationDetails(string Id, string NameFa, string NameEn, decimal Latitude, decimal Longitude,
     string InfrastructureStatus, StationLineInfo[] Lines, AmenityInfo[] Amenities, EntranceInfo[] Entrances);
 public sealed record StationPageData(StationDetails Station, byte? SelectedLineId, LineInfo[] Lines,

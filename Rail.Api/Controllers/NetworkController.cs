@@ -21,7 +21,7 @@ public sealed class NetworkController(AppDbContext db) : ControllerBase
         var lines = await db.MetroLines.AsNoTracking().OrderBy(l => l.Id)
             .Select(LineInfo.Projection).ToArrayAsync(cancellationToken);
         var stations = await db.Stations.AsNoTracking().OrderBy(s => s.Id)
-            .Select(s => new CachedStation(s.Id, s.NameFa, s.NameEn, s.Latitude, s.Longitude, s.InfrastructureStatus,
+            .Select(s => new CachedStation(s.Id, s.NameFa, s.NameEn, s.Latitude, s.Longitude, (s.IsOperational ? "operational" : "planned"),
                 s.Lines.OrderBy(l => l.LineId)
                     .Select(l => new StationLineInfo(l.LineId, l.IsOperational)).ToArray()))
             .ToArrayAsync(cancellationToken);
@@ -30,9 +30,9 @@ public sealed class NetworkController(AppDbContext db) : ControllerBase
             .Select(global::Rail.Api.Controllers.RouteDetails.Projection).ToArrayAsync(cancellationToken);
         var segments = await db.TrackSegments.AsNoTracking().OrderBy(s => s.Id)
             .Select(s => new CachedTrackSegment(s.Id, s.RouteId, s.FromStationId, s.ToStationId,
-                s.Points.OrderBy(p => p.Sequence).Select(p => new[] { p.Longitude, p.Latitude }).ToArray(), s.Status))
+                s.Points.OrderBy(p => p.Sequence).Select(p => new[] { p.Longitude, p.Latitude }).ToArray(), (s.IsOperational ? "operational" : "planned")))
             .ToArrayAsync(cancellationToken);
-        return new NetworkCacheData(1, DateTimeOffset.UtcNow, lines, stations, routes, segments);
+        return new NetworkCacheData(2, DateTimeOffset.UtcNow, lines, stations, routes, segments);
     }
 
     [HttpGet("lines")]
@@ -63,10 +63,22 @@ public sealed class NetworkController(AppDbContext db) : ControllerBase
         [FromQuery] bool operationalOnly = false,
         CancellationToken cancellationToken = default) => db.TrackSegments.AsNoTracking()
         .Where(s => (lineId == null || s.Route.LineId == lineId) && (routeId == null || s.RouteId == routeId)
-            && (!operationalOnly || s.Status == "operational"))
+            && (!operationalOnly || s.IsOperational))
         .OrderBy(s => s.Route.LineId).ThenBy(s => s.RouteId).ThenBy(s => s.Id)
-        .Select(s => new TrackSegmentInfo(s.Id, s.RouteId, s.Route.LineId, s.FromStationId, s.ToStationId, s.Status))
+        .Select(s => new TrackSegmentInfo(s.Id, s.RouteId, s.Route.LineId, s.FromStationId, s.ToStationId, (s.IsOperational ? "operational" : "planned")))
         .ToArrayAsync(cancellationToken);
+
+    [HttpGet("routes/{routeId:int}/train-configurations")]
+    public async Task<ActionResult<RouteTrainConfiguration[]>> TrainConfigurations(
+        int routeId, CancellationToken cancellationToken)
+    {
+        if (!await db.RouteRecords.AnyAsync(route => route.Id == routeId, cancellationToken)) return NotFound();
+
+        return await db.RouteTrainConfigurations.AsNoTracking().Where(configuration => configuration.RouteId == routeId)
+            .OrderBy(configuration => configuration.DirectionStationId)
+            .ThenBy(configuration => configuration.CarriageCount).ThenBy(configuration => configuration.Id)
+            .ToArrayAsync(cancellationToken);
+    }
 
     [HttpGet("transfer-rules")]
     public Task<TransferRuleInfo[]> TransferRules(
@@ -74,7 +86,7 @@ public sealed class NetworkController(AppDbContext db) : ControllerBase
         CancellationToken cancellationToken) => db.TransferRules.AsNoTracking()
         .Where(r => stationId == null || r.StationId == stationId)
         .OrderBy(r => r.StationId).ThenBy(r => r.FromLineId).ThenBy(r => r.ToLineId).ThenBy(r => r.Id)
-        .Select(r => new TransferRuleInfo(r.StationId, r.FromLineId, r.ToLineId, r.FromRouteId, r.ToRouteId, r.WalkSeconds, r.Confidence))
+        .Select(r => new TransferRuleInfo(r.StationId, r.FromLineId, r.ToLineId, r.FromRouteId, r.ToRouteId, r.WalkSeconds))
         .ToArrayAsync(cancellationToken);
 }
 
@@ -82,7 +94,7 @@ public sealed record LineInfo(byte Id, string NameFa, string NameEn, string Colo
 {
     internal static readonly Expression<Func<MetroLine, LineInfo>> Projection = line =>
         new LineInfo(line.Id, line.NameFa, line.NameEn, line.Color,
-            line.Routes.OrderBy(r => r.Id).Select(r => new RouteInfo(r.Id, r.BranchCode)).ToArray(), line.InfrastructureStatus);
+            line.Routes.OrderBy(r => r.Id).Select(r => new RouteInfo(r.Id, r.BranchCode)).ToArray(), (line.IsOperational ? "operational" : "planned"));
 }
 
 public sealed record RouteInfo(string Id, string? BranchCode);
@@ -90,7 +102,7 @@ public sealed record RouteDetails(string Id, byte LineId, string? BranchCode, Ro
 {
     internal static readonly Expression<Func<MetroRoute, RouteDetails>> Projection = route =>
         new RouteDetails(route.Id, route.LineId, route.BranchCode, route.Stops.OrderBy(stop => stop.Sequence)
-            .Select(stop => new RouteStation(stop.StationId, stop.Sequence, stop.Status,
+            .Select(stop => new RouteStation(stop.StationId, stop.Sequence, (stop.IsOperational ? "operational" : "planned"),
                 stop.Station.NameFa, stop.Station.NameEn)).ToArray());
 }
 public sealed record NetworkCacheData(int SchemaVersion, DateTimeOffset GeneratedAtUtc,
@@ -102,4 +114,4 @@ public sealed record CachedStation(string Id, string NameFa, string NameEn, deci
 public sealed record RouteStation(string StationId, short Sequence, string Status, string NameFa, string NameEn);
 public sealed record TrackSegmentInfo(int Id, string RouteId, byte LineId, string FromStationId, string ToStationId, string Status);
 public sealed record TransferRuleInfo(string StationId, byte FromLineId, byte ToLineId, string? FromRouteId,
-    string? ToRouteId, short WalkSeconds, string Confidence);
+    string? ToRouteId, short WalkSeconds);

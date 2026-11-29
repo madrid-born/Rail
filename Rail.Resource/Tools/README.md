@@ -1,8 +1,6 @@
 # Railway paths
 
-`TrackSegments.Id` is an integer identity. `SourceId` retains the original unique
-string ID. The migration preserves existing connections. New connections should
-provide a stable SourceId and let SQL Server assign Id.
+`TrackSegments.Id` is the numeric identifier used by the geometry export and import. SQL Server assigns it when a new connection is inserted.
 
 `Metro.TrackSegmentPoints` has primary key `(TrackSegmentId, Sequence)` with
 zero-based sequence and decimal(10,7) latitude/longitude. Points run from

@@ -255,9 +255,9 @@ public class TimeTableCacheTests
             db.MetroLines.Add(new MetroLine { Id = 4, NameFa = "خط ۴", NameEn = "Line 4", Color = "#ffff00" });
             db.StationLines.Add(new StationLine { StationId = "b", LineId = 4, IsOperational = true });
             db.MetroRoutes.Add(new MetroRoute { Id = "other", LineId = 4 });
-            db.RouteStops.Add(new RouteStop { RouteId = "other", StationId = "b", Sequence = 1, Status = "operational" });
-            db.StationAmenities.Add(new StationAmenity { StationId = "b", Type = AmenityType.Elevator, IsAvailable = true, IsVerified = true });
-            db.StationEntrances.Add(new StationEntrance { StationId = "b", Code = "A", NameFa = "ورودی شمالی" });
+            db.RouteStops.Add(new RouteStop { RouteId = "other", StationId = "b", Sequence = 1, IsOperational = true });
+            db.StationAmenities.Add(new StationAmenity { StationId = "b", HasElevator = true });
+            db.StationEntrances.Add(new StationEntrance { StationId = "b", Code = "A", EscalatorUp = true });
         });
         using var client = app.Client();
         using var response = await client.GetAsync("/api/stations/b/page?lineId=4");
@@ -405,7 +405,7 @@ public class TimeTableCacheTests
         await app.Seed(db =>
         {
             AddTrip(db, 1);
-            db.Stations.Local.Single(station => station.Id == "b").InfrastructureStatus = "under_construction";
+            db.Stations.Local.Single(station => station.Id == "b").IsOperational = false;
         });
         using var client = app.Client();
         var board = (await client.GetFromJsonAsync<StationTrainBoard>("/api/timetable/stations/b/board?lineId=1&dateTime=2026-11-11T10:05:00"))!;
@@ -511,12 +511,12 @@ public class TimeTableCacheTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.MetroLines.Add(new MetroLine { Id = 1, NameFa = "خط ۱", NameEn = "Line 1", Color = "#112233" });
             db.Stations.AddRange(new[] { "a", "b", "c" }.Select(id => new Station
-                { Id = id, NameFa = id, NameEn = id, InfrastructureStatus = "operational" }));
+                { Id = id, NameFa = id, NameEn = id, IsOperational = true }));
             db.MetroRoutes.Add(new MetroRoute { Id = "main", LineId = 1 });
             db.StationLines.AddRange(new[] { "a", "b", "c" }.Select(id => new StationLine { StationId = id, LineId = 1, IsOperational = true }));
-            db.RouteStops.AddRange(new[] { "a", "b", "c" }.Select((id, index) => new RouteStop { RouteId = "main", StationId = id, Sequence = (short)(index + 1), Status = "operational" }));
+            db.RouteStops.AddRange(new[] { "a", "b", "c" }.Select((id, index) => new RouteStop { RouteId = "main", StationId = id, Sequence = (short)(index + 1), IsOperational = true }));
             db.ScheduleGroups.Add(new ScheduleGroup
-                { Id = 1, RouteId = "main", ScheduleKey = "test", FromTerminalId = "a", ToTerminalId = "c" });
+                { Id = 1, RouteId = "main", FromTerminalId = "a", ToTerminalId = "c" });
             seed(db);
             await db.SaveChangesAsync();
         }

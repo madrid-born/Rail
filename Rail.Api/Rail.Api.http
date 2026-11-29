@@ -1,7 +1,19 @@
 @Rail.Api_HostAddress = http://localhost:5166
-@stationId = tajrish
-@destinationId = farhangsara
+@stationId = 253
+@destinationId = 43
 @serviceDate = 2026-11-08
+
+### Check GitHub RailData against the Metro table schemas
+GET {{Rail.Api_HostAddress}}/api/admin/rail-data/schema
+Authorization: Bearer {{$processEnv RAIL_ACCESS_TOKEN}}
+
+### Compare GitHub and database rows by primary key
+GET {{Rail.Api_HostAddress}}/api/admin/rail-data/differences?offset=0&limit=50
+Authorization: Bearer {{$processEnv RAIL_ACCESS_TOKEN}}
+
+### Replace Metro rows from the current GitHub snapshot
+POST {{Rail.Api_HostAddress}}/api/admin/rail-data/replace
+Authorization: Bearer {{$processEnv RAIL_ACCESS_TOKEN}}
 
 ### Start Google login (run the API's HTTPS profile; open authorizationUrl in a browser)
 POST https://localhost:7130/api/authentication/google/start
@@ -23,7 +35,7 @@ Authorization: Bearer {{$processEnv RAIL_ACCESS_TOKEN}}
 GET {{Rail.Api_HostAddress}}/api/network/lines
 
 ### Ordered stops on a route
-GET {{Rail.Api_HostAddress}}/api/network/routes/line-1-main
+GET {{Rail.Api_HostAddress}}/api/network/routes/2
 
 ### Operational map segments
 GET {{Rail.Api_HostAddress}}/api/network/segments?operationalOnly=true

@@ -49,13 +49,10 @@ export interface CachedNetwork {
   data: NetworkCacheData;
   savedAtUtc: string;
   persisted: boolean;
-  needsRefresh?: boolean;
 }
 
 const cacheOrigin = apiBase || 'same-origin';
-// Refresh snapshots for track status and the corrected Line 6 platform availability.
-const cacheKey = `rail.network.v11:${cacheOrigin}`;
-const legacyCacheKeys = ['v10', 'v9', 'v8', 'v7', 'v6', 'v5', 'v4', 'v3', 'v2'].map(version => `rail.network.${version}:${cacheOrigin}`);
+const cacheKey = `rail.network.v13:${cacheOrigin}`;
 let memoryCache: CachedNetwork | undefined;
 let pendingCheck: Promise<boolean> | undefined;
 const maxCacheAge = 24 * 60 * 60 * 1000;
@@ -68,29 +65,30 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isId = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value);
+const isMetroId = (value: unknown) => isText(value) && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647;
 const isBranch = (value: unknown) => value === null || isText(value);
 const isDate = (value: unknown): value is string => isText(value) && Number.isFinite(Date.parse(value));
 
 // Validate downloaded and stored data before letting it become the persistent cache.
 function isSnapshot(value: unknown): value is NetworkCacheData {
-  if (!isRecord(value) || value.schemaVersion !== 1 || !isDate(value.generatedAtUtc)
+  if (!isRecord(value) || value.schemaVersion !== 2 || !isDate(value.generatedAtUtc)
       || !Array.isArray(value.lines) || !Array.isArray(value.stations) || !Array.isArray(value.routes)) return false;
   return value.lines.every(line => isRecord(line) && isId(line.id) && isText(line.nameFa)
       && isText(line.nameEn) && isText(line.color) && Array.isArray(line.routes)
       && (line.infrastructureStatus === undefined || isText(line.infrastructureStatus))
-      && line.routes.every((route: unknown) => isRecord(route) && isText(route.id) && isBranch(route.branchCode)))
-    && value.stations.every(station => isRecord(station) && isText(station.id) && isText(station.nameFa)
+      && line.routes.every((route: unknown) => isRecord(route) && isMetroId(route.id) && isBranch(route.branchCode)))
+    && value.stations.every(station => isRecord(station) && isMetroId(station.id) && isText(station.nameFa)
       && typeof station.latitude === 'number' && Number.isFinite(station.latitude) && Math.abs(station.latitude) <= 90
       && typeof station.longitude === 'number' && Number.isFinite(station.longitude) && Math.abs(station.longitude) <= 180
       && isText(station.nameEn) && isText(station.infrastructureStatus) && Array.isArray(station.lines)
       && station.lines.every((line: unknown) => isRecord(line) && isId(line.lineId) && typeof line.isOperational === 'boolean'))
-    && value.routes.every(route => isRecord(route) && isText(route.id) && isId(route.lineId)
+    && value.routes.every(route => isRecord(route) && isMetroId(route.id) && isId(route.lineId)
       && isBranch(route.branchCode) && Array.isArray(route.stops)
-      && route.stops.every((stop: unknown) => isRecord(stop) && isText(stop.stationId)
+      && route.stops.every((stop: unknown) => isRecord(stop) && isMetroId(stop.stationId)
         && isId(stop.sequence) && stop.sequence > 0 && isText(stop.status) && isText(stop.nameFa) && isText(stop.nameEn)))
     && (value.segments === undefined || (Array.isArray(value.segments) && value.segments.every((segment: unknown) =>
-      isRecord(segment) && isId(segment.id) && isText(segment.routeId) && isText(segment.fromStationId)
-      && isText(segment.toStationId) && Array.isArray(segment.coordinates)
+      isRecord(segment) && isId(segment.id) && isMetroId(segment.routeId) && isMetroId(segment.fromStationId)
+      && isMetroId(segment.toStationId) && Array.isArray(segment.coordinates)
       && (segment.status === undefined || isText(segment.status))
       && (segment.coordinates.length === 0 || segment.coordinates.length >= 2)
       && segment.coordinates.every((p: unknown) => Array.isArray(p) && p.length === 2
@@ -123,18 +121,14 @@ function withLineStatuses(data: NetworkCacheData): NetworkCacheData {
 }
 
 function readCache(): CachedNetwork | undefined {
-  for (const key of [cacheKey, ...legacyCacheKeys]) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-      const saved: unknown = JSON.parse(raw);
-      if (isRecord(saved) && isDate(saved.savedAtUtc) && isSnapshot(saved.data)) {
-        return { data: withLineStatuses(saved.data), savedAtUtc: saved.savedAtUtc, persisted: true,
-          needsRefresh: key !== cacheKey };
-      }
-      // Leave even invalid old bytes in place until a complete replacement is saved.
-    } catch { /* Try any older cache when an entry is unavailable or invalid. */ }
-  }
+  try {
+    const raw = localStorage.getItem(cacheKey);
+    if (!raw) return;
+    const saved: unknown = JSON.parse(raw);
+    if (isRecord(saved) && isDate(saved.savedAtUtc) && isSnapshot(saved.data)) {
+      return { data: withLineStatuses(saved.data), savedAtUtc: saved.savedAtUtc, persisted: true };
+    }
+  } catch { /* A successful download can replace unavailable or invalid data. */ }
 }
 
 async function downloadSnapshot(): Promise<CachedNetwork> {
@@ -165,8 +159,7 @@ export function checkNetworkCache(forceRefresh = false): Promise<boolean> {
   if (pendingCheck) return pendingCheck;
   // Another app tab may have saved a newer API snapshot.
   const stored = readCache();
-  const useStored = stored && (!memoryCache || (memoryCache.needsRefresh && !stored.needsRefresh)
-    || (!!stored.needsRefresh === !!memoryCache.needsRefresh && Date.parse(stored.savedAtUtc) > Date.parse(memoryCache.savedAtUtc)));
+  const useStored = stored && (!memoryCache || Date.parse(stored.savedAtUtc) > Date.parse(memoryCache.savedAtUtc));
   const cached = useStored ? stored : memoryCache;
   if (cached) {
     memoryCache = cached;
@@ -175,7 +168,7 @@ export function checkNetworkCache(forceRefresh = false): Promise<boolean> {
   const age = cached ? Date.now() - Date.parse(cached.savedAtUtc) : undefined;
   // A future timestamp is also rechecked, in case the device clock moved backwards.
   if (!forceRefresh && age !== undefined && age >= 0 && age <= maxCacheAge
-    && !cached?.needsRefresh && cached?.data.segments !== undefined) return Promise.resolve(true);
+    && cached?.data.segments !== undefined) return Promise.resolve(true);
 
   loading.value = true;
   failed.value = false;

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
@@ -35,6 +36,9 @@ public class OpenApiAuthenticationTests
         AssertBearerRequired(paths.GetProperty("/api/Authentication/google/link/start").GetProperty("post"));
         AssertBearerRequired(paths.GetProperty("/api/me/favorite-stations").GetProperty("get"));
         AssertBearerRequired(paths.GetProperty("/api/admin/notices").GetProperty("post"));
+        AssertBearerRequired(paths.GetProperty("/api/admin/rail-data/schema").GetProperty("get"));
+        AssertBearerRequired(paths.GetProperty("/api/admin/rail-data/differences").GetProperty("get"));
+        AssertBearerRequired(paths.GetProperty("/api/admin/rail-data/replace").GetProperty("post"));
         AssertBearerRequired(paths.GetProperty("/api/dashboard/notices").GetProperty("get"));
         AssertBearerRequired(paths.GetProperty("/api/app/notices/{id}/dismissal").GetProperty("put"));
         AssertAnonymous(paths.GetProperty("/api/Authentication/login").GetProperty("post"));
@@ -44,6 +48,12 @@ public class OpenApiAuthenticationTests
         AssertBearerOptional(paths.GetProperty("/api/Authentication/google/exchange").GetProperty("post"));
         AssertBearerOptional(paths.GetProperty("/api/app/notices").GetProperty("get"));
         Assert.Contains("id=\"swagger-ui\"", await client.GetStringAsync("/swagger/index.html"));
+        using var schemaResponse = await client.GetAsync("/api/admin/rail-data/schema");
+        using var differenceResponse = await client.GetAsync("/api/admin/rail-data/differences");
+        using var replaceResponse = await client.PostAsync("/api/admin/rail-data/replace", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, schemaResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, differenceResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, replaceResponse.StatusCode);
     }
 
     private static void AssertBearerOptional(JsonElement operation)

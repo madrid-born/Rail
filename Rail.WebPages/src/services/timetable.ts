@@ -14,7 +14,7 @@ interface TimetableSnapshot {
   trips: TimetableTrip[];
 }
 
-const cacheKey = `rail.timetable.v1:${apiBase || 'same-origin'}`;
+const cacheKey = `rail.timetable.v2:${apiBase || 'same-origin'}`;
 const snapshot = shallowRef<TimetableSnapshot>();
 const failed = ref(false);
 let initialized = false;
@@ -25,10 +25,11 @@ let requestedMinute: number | undefined;
 
 function isTrips(value: unknown): value is TimetableTrip[] {
   const record = (item: unknown): item is Record<string, unknown> => typeof item === 'object' && item !== null;
-  const station = (item: unknown) => item === null || typeof item === 'string';
+  const id = (item: unknown) => typeof item === 'string' && /^[1-9]\d{0,9}$/.test(item) && Number(item) <= 2147483647;
+  const station = (item: unknown) => item === null || id(item);
   return Array.isArray(value) && value.every(trip => record(trip)
     && Number.isSafeInteger(trip.id) && Number.isInteger(trip.lineId)
-    && typeof trip.routeId === 'string' && typeof trip.directionStationId === 'string'
+    && id(trip.routeId) && id(trip.directionStationId)
     && record(trip.position) && station(trip.position.station)
     && station(trip.position.fromStation) && station(trip.position.toStation));
 }
@@ -38,7 +39,7 @@ function restore() {
     const raw = localStorage.getItem(cacheKey);
     if (!raw) return;
     const cached = JSON.parse(raw);
-    if (cached.schemaVersion === 1 && typeof cached.requestedAtUtc === 'string'
+    if (cached.schemaVersion === 2 && typeof cached.requestedAtUtc === 'string'
         && Number.isFinite(Date.parse(cached.requestedAtUtc)) && isTrips(cached.trips)) {
       snapshot.value = { requestedAtUtc: cached.requestedAtUtc, trips: cached.trips };
     }
@@ -67,7 +68,7 @@ async function refresh() {
     if (request !== controller || controller.signal.aborted) return;
     const replacement = { requestedAtUtc, trips };
     try {
-      localStorage.setItem(cacheKey, JSON.stringify({ schemaVersion: 1, ...replacement }));
+      localStorage.setItem(cacheKey, JSON.stringify({ schemaVersion: 2, ...replacement }));
     } catch { /* Keep the complete new session copy without clearing the old disk copy. */ }
     snapshot.value = replacement;
     failed.value = false;

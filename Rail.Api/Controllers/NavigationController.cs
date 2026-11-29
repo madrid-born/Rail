@@ -49,14 +49,10 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         {
             var first = DateOnly.FromDateTime(start).AddDays(-1);
             var last = DateOnly.FromDateTime(end).AddDays(1);
-            var overrides = await db.ServiceCalendarDates.AsNoTracking()
-                .Where(d => d.ServiceDate >= first && d.ServiceDate <= last)
-                .ToDictionaryAsync(d => d.ServiceDate, d => d.DayTypeCode, cancellationToken);
             try
             {
                 for (var day = first; day <= last; day = day.AddDays(1))
-                    serviceDays[day] = overrides.TryGetValue(day, out var code) ? code
-                        : holidays is null ? ServiceDayType.DefaultCodeFor(day)
+                    serviceDays[day] = holidays is null ? ServiceDayType.DefaultCodeFor(day)
                         : (await holidays.GetDayAsync(day, cancellationToken)).DayTypeCode;
             }
             catch (HolidayCalendarException)
@@ -66,13 +62,13 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
             }
         }
         var traffic = new TrafficEstimate(day => serviceDays.GetValueOrDefault(day) ?? ServiceDayType.DefaultCodeFor(day));
-        var stations = await db.Stations.AsNoTracking().Where(station => station.InfrastructureStatus == "operational"
+        var stations = await db.Stations.AsNoTracking().Where(station => station.IsOperational
                 && station.Lines.Any(line => line.IsOperational)
                 && (station.Latitude != 0 || station.Longitude != 0))
             .Select(station => new { station.Id, station.Latitude, station.Longitude,
                 Lines = station.Lines.Where(line => line.IsOperational).Select(line => line.LineId).ToArray() }).ToArrayAsync(cancellationToken);
         var stops = await db.RouteStops.AsNoTracking()
-            .Where(stop => stop.Status == "operational" && stop.Station.InfrastructureStatus == "operational"
+            .Where(stop => stop.IsOperational && stop.Station.IsOperational
                 && stop.Station.Lines.Any(line => line.IsOperational && line.LineId == stop.Route.LineId))
             .Select(stop => new { stop.RouteId, stop.Sequence, stop.StationId }).ToArrayAsync(cancellationToken);
         var graph = new Dictionary<string, HashSet<string>>();
@@ -192,7 +188,7 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         fromStationId = fromStationId.Trim();
         toStationId = toStationId.Trim();
         var stations = await db.Stations.AsNoTracking().Where(s => s.Id == fromStationId || s.Id == toStationId)
-            .Select(s => new { s.Id, s.InfrastructureStatus }).ToArrayAsync(cancellationToken);
+            .Select(s => new { s.Id, s.IsOperational }).ToArrayAsync(cancellationToken);
         var origin = stations.FirstOrDefault(s => s.Id.Equals(fromStationId, StringComparison.OrdinalIgnoreCase));
         var destination = stations.FirstOrDefault(s => s.Id.Equals(toStationId, StringComparison.OrdinalIgnoreCase));
         if (origin is null || destination is null)
@@ -209,7 +205,7 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
             return BadRequest(new ProblemDetails { Detail = "The search window exceeds the supported date range." });
 
         var searchEnd = departure.AddHours(searchHours);
-        var legs = origin.InfrastructureStatus == "operational" && destination.InfrastructureStatus == "operational"
+        var legs = origin.IsOperational && destination.IsOperational
             ? await planner.FindAsync(origin.Id, destination.Id, departure, searchEnd, fallbackTransferMinutes, cancellationToken)
             : null;
         return new JourneySearchResult(origin.Id, destination.Id, departure, searchEnd, "Asia/Tehran", legs);

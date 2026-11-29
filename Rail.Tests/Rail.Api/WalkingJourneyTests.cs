@@ -134,7 +134,7 @@ public sealed class WalkingJourneyTests
         await Seed(db);
         AddTrip(db, 8, 2, ["nearest", "shahid-ghodousi"], [0, 13]);
         db.TransferRules.Add(new TransferRule { StationId = "shahid-ghodousi", FromLineId = 2, ToLineId = 3,
-            WalkSeconds = 600, Confidence = "estimated" });
+            WalkSeconds = 600 });
         await db.SaveChangesAsync();
         var planner = new JourneyPlanner(db);
         var access = new Dictionary<string, int> { ["nearest"] = 0 };
@@ -411,7 +411,7 @@ public sealed class WalkingJourneyTests
         db.MetroLines.AddRange(new MetroLine { Id = 2, NameFa = "۲", NameEn = "2", Color = "#0000ff" },
             new MetroLine { Id = 3, NameFa = "۳", NameEn = "3", Color = "#00ffff" });
         foreach (var id in new[] { "nearest", "moniriyeh", "far-exit", "shahid-ghodousi" })
-            db.Stations.Add(new Station { Id = id, NameFa = id, NameEn = id, InfrastructureStatus = "operational" });
+            db.Stations.Add(new Station { Id = id, NameFa = id, NameEn = id, IsOperational = true });
         AddRoute(db, 1, "line-three", 3, ["moniriyeh", "far-exit", "shahid-ghodousi"]);
         AddRoute(db, 2, "nearest-line", 2, ["nearest", "shahid-ghodousi"]);
         AddTrip(db, 1, 1, ["moniriyeh", "shahid-ghodousi"], [5, 20]);
@@ -425,12 +425,12 @@ public sealed class WalkingJourneyTests
     private static void AddRoute(AppDbContext db, short group, string route, byte line, string[] ids)
     {
         db.MetroRoutes.Add(new MetroRoute { Id = route, LineId = line });
-        db.ScheduleGroups.Add(new ScheduleGroup { Id = group, RouteId = route, ScheduleKey = "test",
+        db.ScheduleGroups.Add(new ScheduleGroup { Id = group, RouteId = route,
             FromTerminalId = ids[0], ToTerminalId = ids[^1] });
         foreach (var (id, index) in ids.Select((id, index) => (id, index)))
         {
             db.StationLines.Add(new StationLine { StationId = id, LineId = line, IsOperational = true });
-            db.RouteStops.Add(new RouteStop { RouteId = route, StationId = id, Sequence = (short)(index + 1), Status = "operational" });
+            db.RouteStops.Add(new RouteStop { RouteId = route, StationId = id, Sequence = (short)(index + 1), IsOperational = true });
         }
     }
 

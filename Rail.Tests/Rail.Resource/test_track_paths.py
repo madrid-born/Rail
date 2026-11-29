@@ -15,8 +15,8 @@ def feature(coords, line=1):
 
 class TrackPathsTests(unittest.TestCase):
     def test_shared_interchange_snap_allowance_is_specific_to_its_line(self):
-        self.assertEqual(paths.snap_limit(4, 'eram-e-sabz'), 400)
-        self.assertEqual(paths.snap_limit(5, 'eram-e-sabz'), 300)
+        self.assertEqual(paths.snap_limit({'fromSnapMeters': 400}, 'from'), 400)
+        self.assertEqual(paths.snap_limit({'fromSnapMeters': 400}, 'to'), 300)
         graph = paths.Graph([feature([[51.4,35.7],[51.42,35.7]],line=4)], 4)
         start, end = [51.4,35.7031], [51.42,35.7]
         self.assertIsNone(graph.path(start,end)[0])

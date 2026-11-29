@@ -35,9 +35,9 @@ The response is a plain array of trips, without pagination or metadata:
 [
   {
     "id": 105,
-    "routeId": "line-1-main",
+    "routeId": "2",
     "lineId": 1,
-    "directionStationId": "tajrish",
+    "directionStationId": "253",
     "position": {
       "station": null,
       "fromStation": "mirdamad",

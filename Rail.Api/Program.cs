@@ -76,6 +76,12 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddScoped<AppNotices>();
 builder.Services.AddScoped<JourneyPlanner>();
 builder.Services.AddMemoryCache();
+builder.Services.AddScoped<RailDataComparison>();
+builder.Services.AddHttpClient<RailDataGitHub>(client =>
+{
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("Pargar-Rail/1.0");
+    client.Timeout = TimeSpan.FromSeconds(20);
+});
 builder.Services.AddHttpClient<HolidayCalendar>(client =>
 {
     client.BaseAddress = new Uri("https://holidayapi.ir/");
@@ -127,6 +133,7 @@ builder.Services.Configure<BearerTokenOptions>(
 
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
+    options.AddInterceptors(new TimetableQueryInterceptor());
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection"),
         sqlOptions =>

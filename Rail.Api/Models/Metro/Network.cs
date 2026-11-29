@@ -9,7 +9,7 @@ public sealed class MetroLine
     [MaxLength(100)] public required string NameFa { get; set; }
     [MaxLength(100)] public required string NameEn { get; set; }
     [Unicode(false), MaxLength(7)] public required string Color { get; set; }
-    [Unicode(false), MaxLength(30)] public string InfrastructureStatus { get; set; } = "operational";
+    public bool IsOperational { get; set; } = true;
     public ICollection<MetroRoute> Routes { get; } = new List<MetroRoute>();
     public ICollection<StationLine> Stations { get; } = new List<StationLine>();
 }
@@ -21,7 +21,7 @@ public sealed class Station
     [MaxLength(200)] public required string NameEn { get; set; }
     [Precision(10, 7)] public decimal Latitude { get; set; }
     [Precision(10, 7)] public decimal Longitude { get; set; }
-    [Unicode(false), MaxLength(30)] public required string InfrastructureStatus { get; set; }
+    public bool IsOperational { get; set; } = true;
     public ICollection<StationLine> Lines { get; } = new List<StationLine>();
     public ICollection<StationEntrance> Entrances { get; } = new List<StationEntrance>();
     public ICollection<StationAmenity> Amenities { get; } = new List<StationAmenity>();
@@ -52,7 +52,7 @@ public sealed class RouteStop
     public required string RouteId { get; set; }
     public short Sequence { get; set; }
     public required string StationId { get; set; }
-    [Unicode(false), MaxLength(30)] public required string Status { get; set; }
+    public bool IsOperational { get; set; } = true;
     public MetroRoute Route { get; set; } = null!;
     public Station Station { get; set; } = null!;
 }
@@ -60,11 +60,10 @@ public sealed class RouteStop
 public sealed class TrackSegment
 {
     public int Id { get; set; }
-    [Unicode(false), MaxLength(220)] public required string SourceId { get; set; }
     public required string RouteId { get; set; }
     public required string FromStationId { get; set; }
     public required string ToStationId { get; set; }
-    [Unicode(false), MaxLength(30)] public required string Status { get; set; }
+    public bool IsOperational { get; set; } = true;
     public MetroRoute Route { get; set; } = null!;
     public Station FromStation { get; set; } = null!;
     public Station ToStation { get; set; } = null!;
@@ -90,7 +89,6 @@ public sealed class TransferRule
     public string? FromRouteId { get; set; }
     public string? ToRouteId { get; set; }
     public short WalkSeconds { get; set; }
-    [Unicode(false), MaxLength(20)] public required string Confidence { get; set; }
     public StationLine FromLine { get; set; } = null!;
     public StationLine ToLine { get; set; } = null!;
     public MetroRoute? FromRoute { get; set; }

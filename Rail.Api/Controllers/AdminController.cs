@@ -14,6 +14,62 @@ namespace Rail.Api.Controllers;
 [Route("api/admin/notices")]
 public sealed class AdminController(AppDbContext db, TimeProvider clock) : ControllerBase
 {
+    [HttpGet("/api/admin/rail-data/schema")]
+    public async Task<ActionResult<RailDataSchemaReport>> CheckRailDataSchema(
+        [FromServices] RailDataComparison comparison, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await comparison.CheckSchemaAsync(cancellationToken);
+        }
+        catch (RailDataSourceException)
+        {
+            return Problem(statusCode: 502, detail: "The RailData snapshot could not be read from GitHub.");
+        }
+    }
+
+    [HttpGet("/api/admin/rail-data/differences")]
+    public async Task<ActionResult<RailDataDifferenceReport>> CheckRailDataDifferences(
+        [FromServices] RailDataComparison comparison,
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0,
+        [FromQuery, Range(1, 200)] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await comparison.CompareAsync(offset, limit, cancellationToken);
+        }
+        catch (RailDataSourceException)
+        {
+            return Problem(statusCode: 502, detail: "The RailData snapshot could not be read from GitHub.");
+        }
+    }
+
+    [HttpPost("/api/admin/rail-data/replace")]
+    public async Task<ActionResult<RailDataReplaceReport>> ReplaceRailData(
+        [FromServices] RailDataComparison comparison, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await comparison.ReplaceAsync(cancellationToken);
+            if (!result.Schema.Compatible) return Conflict(result.Schema);
+            return result;
+        }
+        catch (RailDataSourceException)
+        {
+            return Problem(statusCode: 502, detail: "The RailData snapshot could not be read from GitHub.");
+        }
+        catch (RailDataImportConflictException exception)
+        {
+            return Problem(statusCode: 409, detail: exception.Message);
+        }
+        catch (SqlException exception) when (exception.Number is 515 or 547 or 2601 or 2627)
+        {
+            return Problem(statusCode: 409, detail: "The replacement conflicts with a database constraint. "
+                + "Check the snapshot and any app records that refer to a removed station or line.");
+        }
+    }
+
     [HttpPost]
     public async Task<ActionResult<SavedAppNotice>> Create(SaveAppNoticeRequest request, CancellationToken cancellationToken)
     {
