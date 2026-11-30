@@ -30,7 +30,21 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnResume();
         HideNavigationBar();
+#if RAIL_ANDROID_PUSH
+        _ = InitializeNotificationsAsync();
+#endif
     }
+
+#if RAIL_ANDROID_PUSH
+    private static async Task InitializeNotificationsAsync()
+    {
+        try { await AndroidPushNotifications.InitializeAsync(); }
+        catch (Exception error)
+        {
+            Android.Util.Log.Warn("RailPush", "Push initialization failed: " + error.GetType().Name);
+        }
+    }
+#endif
 
     public override void OnWindowFocusChanged(bool hasFocus)
     {

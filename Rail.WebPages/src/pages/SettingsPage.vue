@@ -2,7 +2,6 @@
 import AccountProfile from '../components/AccountProfile.vue';
 import AppIcon from '../components/AppIcon.vue';
 import PageHeading from '../components/PageHeading.vue';
-import PushNotificationSetting from '../components/PushNotificationSetting.vue';
 import { useTheme } from '../composables/useTheme';
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
@@ -62,7 +61,6 @@ const { user, ready } = useAuth();
       <div><strong>زبان برنامه</strong><p>فارسی</p></div>
       <span lang="en" class="version">Rail</span>
     </div>
-    <PushNotificationSetting />
     <div class="setting-row">
       <div>
         <strong>اطلاعات ایستگاه‌ها و مسیرها</strong>

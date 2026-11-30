@@ -11,47 +11,37 @@ namespace Rail.Maui;
 internal static class AndroidPushNotifications
 {
     private const string Topic = "rail-announcements-android";
-    private const string PreferenceKey = "rail.push-notifications.android";
+    private const string LegacyPreferenceKey = "rail.push-notifications.android";
+    private const string PermissionRequestedKey = "rail.push-notification-permission-requested";
     private const string ChannelId = "rail_announcements";
     private static Context AppContext => AndroidApplication.Context;
-    private static bool Enabled => Preferences.Default.Get(PreferenceKey, false);
+    private static bool initialized;
 
-    public static string? ReadStatus()
+    public static async Task InitializeAsync()
     {
-        if (FirebaseApp.InitializeApp(AppContext) is null) return null;
-        if (!Enabled) return "disabled";
-        return CanPost() ? "enabled" : "enabled-blocked";
-    }
-
-    public static async Task<string?> SetEnabledAsync(bool enabled)
-    {
-        if (FirebaseApp.InitializeApp(AppContext) is null) return null;
-        if (!enabled)
-        {
-            Preferences.Default.Set(PreferenceKey, false);
-            FirebaseMessaging.Instance.UnsubscribeFromTopic(Topic);
-            return "disabled";
-        }
+        if (initialized || FirebaseApp.InitializeApp(AppContext) is null) return;
+        initialized = true;
 
         EnsureChannel();
-        if (OperatingSystem.IsAndroidVersionAtLeast(33) &&
-            await Permissions.RequestAsync<Permissions.PostNotifications>() != PermissionStatus.Granted)
-            return "blocked";
-        if (!CanPost()) return "blocked";
+        Subscribe();
+        if (!OperatingSystem.IsAndroidVersionAtLeast(33) ||
+            Preferences.Default.Get(PermissionRequestedKey, false)) return;
 
-        FirebaseMessaging.Instance.SubscribeToTopic(Topic);
-        Preferences.Default.Set(PreferenceKey, true);
-        return "enabled";
+        var previouslyConfigured = Preferences.Default.ContainsKey(LegacyPreferenceKey) ||
+            await Permissions.CheckStatusAsync<Permissions.PostNotifications>() == PermissionStatus.Granted ||
+            Permissions.ShouldShowRationale<Permissions.PostNotifications>();
+        if (!previouslyConfigured) await Permissions.RequestAsync<Permissions.PostNotifications>();
+        Preferences.Default.Set(PermissionRequestedKey, true);
     }
 
-    public static void RestoreTopic()
+    public static void Subscribe()
     {
-        if (Enabled) FirebaseMessaging.Instance.SubscribeToTopic(Topic);
+        FirebaseMessaging.Instance.SubscribeToTopic(Topic);
     }
 
     public static void Show(string title, string message, string? messageId)
     {
-        if (!Enabled || !CanPost()) return;
+        if (!CanPost()) return;
         EnsureChannel();
         using var intent = new Intent(AppContext, typeof(MainActivity));
         intent.SetFlags(ActivityFlags.ClearTop | ActivityFlags.SingleTop);
@@ -59,7 +49,7 @@ internal static class AndroidPushNotifications
         using var style = new NotificationCompat.BigTextStyle();
         style.BigText(message);
         using var builder = new NotificationCompat.Builder(AppContext, ChannelId);
-        builder.SetSmallIcon(Android.Resource.Drawable.IcDialogInfo);
+        builder.SetSmallIcon(Resource.Drawable.rail_notification);
         builder.SetContentTitle(title);
         builder.SetContentText(message);
         builder.SetStyle(style);
@@ -94,7 +84,7 @@ internal static class AndroidPushNotifications
 [IntentFilter(new[] { "com.google.firebase.MESSAGING_EVENT" })]
 public sealed class RailFirebaseMessagingService : FirebaseMessagingService
 {
-    public override void OnNewToken(string token) => AndroidPushNotifications.RestoreTopic();
+    public override void OnNewToken(string token) => AndroidPushNotifications.Subscribe();
 
     public override void OnMessageReceived(RemoteMessage message)
     {

@@ -1,6 +1,6 @@
 # Android push notifications
 
-In **پنل ادمین → اعلان پوش**, an admin can enter a title and message and confirm sending to Android devices that enabled **اعلان‌های برنامه** in Settings. Riders can turn notifications on or off on each device, including when signed out. Tapping a notification opens Rail.
+In **پنل ادمین → اعلان پوش**, an admin can enter a title and message and confirm sending to Android devices. Rail subscribes each configured Android installation automatically when opened. Android controls whether notifications are displayed, including when the rider is signed out. On Android 13 and later, Rail requests permission on first launch when needed. Riders can change permission in Android's app notification settings. Tapping a notification opens Rail.
 
 Rail sends through Firebase Cloud Messaging (FCM) HTTP v1. Firebase distributes the message to the Android topic `rail-announcements-android`. The API returns Firebase's acceptance and message ID. Individual device delivery depends on Firebase, Google Play services, Android notification permission, and connection availability.
 
@@ -15,7 +15,7 @@ Rail sends through Firebase Cloud Messaging (FCM) HTTP v1. Firebase distributes 
    GOOGLE_APPLICATION_CREDENTIALS=/secrets/rail-firebase-service-account.json
    ```
 
-4. Restart the API, install the rebuilt Android app, and enable **اعلان‌های برنامه** on a test device with Google Play services. In an isolated test Firebase project, put the app in the background and send a test notification from the admin panel.
+4. Restart the API, install and open the rebuilt Android app on a test device with Google Play services, and allow notifications if Android prompts. In an isolated test Firebase project, put the app in the background and send a test notification from the admin panel.
 
 ## API
 

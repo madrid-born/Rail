@@ -74,7 +74,7 @@ async function send() {
         <label>متن اعلان<textarea v-model="message" required maxlength="240" rows="3" dir="auto" /></label>
       </fieldset>
       <div v-if="confirming" class="admin-callout admin-stack">
-        <p>این اعلان برای دستگاه‌های اندرویدی که اعلان‌های ریل را فعال کرده‌اند ارسال می‌شود.</p>
+        <p>این اعلان در دستگاه‌های اندرویدی که به ریل اجازهٔ نمایش اعلان داده‌اند نمایش داده می‌شود.</p>
         <div class="admin-actions">
           <button type="button" class="button" :disabled="sending" @click="send">{{ sending ? 'در حال ارسال…' : 'تأیید ارسال' }}</button>
           <button type="button" class="text-button" :disabled="sending" @click="confirming = false">انصراف</button>
