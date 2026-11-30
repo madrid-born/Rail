@@ -83,6 +83,24 @@ public sealed class AuthenticationBridge
 
     public Task<string?> ReadSession() => SecureStorage.Default.GetAsync(SessionKey);
 
+    public string? ReadPushNotificationStatus()
+    {
+#if RAIL_ANDROID_PUSH
+        return AndroidPushNotifications.ReadStatus();
+#else
+        return null;
+#endif
+    }
+
+    public Task<string?> SetPushNotifications(bool enabled) =>
+#if RAIL_ANDROID_PUSH
+        MainThread.InvokeOnMainThreadAsync(() => AndroidPushNotifications.SetEnabledAsync(enabled));
+#else
+        Task.FromResult<string?>(null);
+#endif
+
+    public Task OpenPushNotificationSettings() => MainThread.InvokeOnMainThreadAsync(AppInfo.Current.ShowSettingsUI);
+
     public async Task WriteSession(string? session)
     {
         if (session is null) SecureStorage.Default.Remove(SessionKey);

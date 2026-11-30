@@ -74,6 +74,9 @@ builder.Services.AddAuthorization(options =>
         .RequireAuthenticatedUser());
 });
 builder.Services.AddScoped<AppNotices>();
+builder.Services.AddSingleton<FcmPushSender>();
+builder.Services.AddHttpClient(nameof(FcmPushSender), client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<JourneyPlanner>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<RailDataComparison>();

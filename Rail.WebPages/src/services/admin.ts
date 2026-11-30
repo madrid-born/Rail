@@ -41,6 +41,7 @@ export interface Recipient { userId: string; email: string | null }
 export const noticePath = '/api/dashboard/notices';
 export const managePath = '/api/admin/notices';
 export const railDataPath = '/api/admin/rail-data';
+export const pushPath = '/api/admin/push-notifications';
 export const number = new Intl.NumberFormat('fa-IR');
 
 const fieldLabels: Record<string, string> = {
@@ -49,7 +50,7 @@ const fieldLabels: Record<string, string> = {
   displayRule: 'دفعات نمایش', targetUserIds: 'گیرندگان', endsAtUtc: 'زمان پایان', priority: 'اولویت',
 };
 
-export async function adminRequest<T>(path: string, signal: AbortSignal, method = 'GET', body?: NoticeInput): Promise<T> {
+export async function adminRequest<T>(path: string, signal: AbortSignal, method = 'GET', body?: unknown): Promise<T> {
   const response = await authenticatedFetch(path, {
     method, signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -68,7 +69,8 @@ export async function adminRequest<T>(path: string, signal: AbortSignal, method 
     403: 'دسترسی ادمین تأیید نشد. اگر نقش به‌تازگی اضافه شده، دوباره وارد حساب شوید.',
     404: 'مورد درخواستی پیدا نشد.',
     409: 'داده‌ها تغییر کرده‌اند یا با درخواست سازگار نیستند. وضعیت فعلی را دوباره بررسی کنید.',
-    502: 'دریافت داده از گیت‌هاب انجام نشد.',
+    502: path === pushPath ? 'فایربیس ارسال را تأیید نکرد. پیام ممکن است ارسال شده باشد.' : 'دریافت داده از گیت‌هاب انجام نشد.',
+    503: path === pushPath ? 'ارسال اعلان روی سرور پیکربندی نشده است.' : 'سرویس موقتاً در دسترس نیست.',
   } as Record<number, string>)[response.status] ?? 'درخواست انجام نشد. دوباره تلاش کنید.';
   throw new AuthError(response.status, undefined, message);
 }

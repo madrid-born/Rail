@@ -9,6 +9,11 @@
 
     <ItemGroup>
         <EmbeddedResource Include="Migrations/Sql/*.sql" />
+        <Content Include="../Rail.Resource/Notification/rail-515610-6463b44d02d9.json"
+                 Condition="Exists('../Rail.Resource/Notification/rail-515610-6463b44d02d9.json')"
+                 Link="Notification/rail-515610-6463b44d02d9.json"
+                 CopyToPublishDirectory="PreserveNewest"
+                 ExcludeFromSingleFile="true" />
     </ItemGroup>
 
     <ItemGroup>
@@ -26,6 +31,7 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Microsoft.Extensions.Identity.Stores" Version="10.0.14" />
+        <PackageReference Include="Google.Apis.Auth" Version="1.78.0" />
         <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
     </ItemGroup>
 

@@ -27,6 +27,23 @@ public class AppNoticesTests
     private const string Android = "?platform=Android&version=1.0";
 
     [Fact]
+    public async Task PushRequiresAdminAndReportsWhenFirebaseIsUnconfigured()
+    {
+        const string path = "/api/admin/push-notifications";
+        await using var host = new NoticeHost();
+        using var guest = host.NewClient();
+        using var dashboard = await host.SignIn("push-dashboard", AppNotices.DashboardRole);
+        using var admin = await host.SignIn("push-admin", AppNotices.AdminRole);
+        var request = new SendPushRequest("Rail", "A service announcement");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsJsonAsync(path, request)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await dashboard.PostAsJsonAsync(path, request)).StatusCode);
+        Assert.False((await admin.GetFromJsonAsync<PushStatus>(path + "/status"))!.Configured);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path, request with { Title = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PostAsJsonAsync(path, request)).StatusCode);
+    }
+
+    [Fact]
     public async Task AdminPublishesAndArchivesWithRevisionChecksAndDashboardRemainsReadOnly()
     {
         await using var host = new NoticeHost();
@@ -190,6 +207,7 @@ public class AppNoticesTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
+            builder.UseSetting("PushNotifications:FirebaseProjectId", "");
             builder.ConfigureTestServices(services =>
             {
                 services.AddLogging(logging => logging.ClearProviders());

@@ -59,6 +59,19 @@
         <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
     </PropertyGroup>
 
+    <PropertyGroup>
+        <RailGoogleServicesJson Condition="'$(RailGoogleServicesJson)' == ''">$(MSBuildProjectDirectory)/google-services.json</RailGoogleServicesJson>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' And Exists('$(RailGoogleServicesJson)')">
+        <DefineConstants>$(DefineConstants);RAIL_ANDROID_PUSH</DefineConstants>
+    </PropertyGroup>
+
+    <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' And Exists('$(RailGoogleServicesJson)')">
+        <PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.0.1" />
+        <GoogleServicesJson Include="$(RailGoogleServicesJson)" />
+    </ItemGroup>
+
     <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' Or
                               $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
         <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
