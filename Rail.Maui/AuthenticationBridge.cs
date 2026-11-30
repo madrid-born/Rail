@@ -5,6 +5,12 @@ namespace Rail.Maui;
 // Only these narrowly scoped methods are exposed to the bundled HybridWebView.
 public sealed class AuthenticationBridge
 {
+    internal const string GoogleCallbackScheme = "rail-app-auth";
+#if !WINDOWS
+    private CancellationTokenSource? googleAuthentication;
+    private string? googleSessionId;
+#endif
+
     private static readonly Services.PackagedMapArchive MapArchive = new(
         () => FileSystem.Current.OpenAppPackageFileAsync("rail-pages/maps/tehran-region.pmtiles"),
         () => FileSystem.Current.OpenAppPackageFileAsync("rail-pages/maps/archive.sha256"),
@@ -50,6 +56,31 @@ public sealed class AuthenticationBridge
 
     public void WriteMapPreferences(string preferences) => Preferences.Default.Set(MapPreferencesKey, preferences);
 
+    private const string AppNoticePreferencesKey = "rail.app-notices.v1";
+
+    public string? ReadAppNoticeClient()
+    {
+        var device = DeviceInfo.Current.Platform;
+        var platform = device == DevicePlatform.WinUI ? "Windows" :
+            device == DevicePlatform.Android ? "Android" :
+            device == DevicePlatform.iOS ? "Ios" :
+            device == DevicePlatform.MacCatalyst ? "MacCatalyst" : null;
+        if (platform is null) return null;
+        return $"{platform}:{AppInfo.Current.VersionString}";
+    }
+
+    public string? ReadAppNoticePreferences() => Preferences.Default.Get<string?>(AppNoticePreferencesKey, null);
+
+    public void WriteAppNoticePreferences(string preferences) => Preferences.Default.Set(AppNoticePreferencesKey, preferences);
+
+    public Task<bool> OpenAppNoticeLink(string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo))
+            return Task.FromResult(false);
+        return MainThread.InvokeOnMainThreadAsync(() => Browser.Default.OpenAsync(uri, BrowserLaunchMode.External));
+    }
+
     public Task<string?> ReadSession() => SecureStorage.Default.GetAsync(SessionKey);
 
     public async Task WriteSession(string? session)
@@ -60,11 +91,69 @@ public sealed class AuthenticationBridge
 
     public Task OpenAuthenticationBrowser(string address)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
-            uri.Scheme != Uri.UriSchemeHttps ||
-            !uri.AbsolutePath.Equals("/api/Authentication/google", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Invalid authentication address.", nameof(address));
+        var uri = ValidateAuthenticationAddress(address);
         return MainThread.InvokeOnMainThreadAsync(async () =>
             await Browser.Default.OpenAsync(uri, BrowserLaunchMode.External));
+    }
+
+    public Task<bool> OpenGoogleSignIn(string address, string sessionId)
+    {
+        var uri = ValidateAuthenticationAddress(address);
+        if (!IsGoogleSessionId(sessionId) || !uri.Query.Equals($"?sessionId={sessionId}", StringComparison.Ordinal))
+            throw new ArgumentException("Invalid Google sign-in session.", nameof(sessionId));
+
+        return MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+#if WINDOWS
+            WinUI.GoogleBrowserReturn.Listen(sessionId);
+            return await Browser.Default.OpenAsync(uri, BrowserLaunchMode.External);
+#else
+            googleAuthentication?.Cancel();
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            googleAuthentication = cancellation;
+            googleSessionId = sessionId;
+            try
+            {
+                await Microsoft.Maui.Authentication.WebAuthenticator.Default.AuthenticateAsync(
+                    new Microsoft.Maui.Authentication.WebAuthenticatorOptions
+                    {
+                        Url = uri,
+                        CallbackUrl = new Uri($"{GoogleCallbackScheme}://google/complete/{sessionId}")
+                    }, cancellation.Token);
+                return true;
+            }
+            catch (OperationCanceledException) { return false; }
+            finally
+            {
+                if (googleAuthentication == cancellation)
+                {
+                    googleAuthentication = null;
+                    googleSessionId = null;
+                }
+            }
+#endif
+        });
+    }
+
+    public Task CloseGoogleSignIn(string sessionId) =>
+#if WINDOWS
+        Task.CompletedTask;
+#else
+        MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            if (googleSessionId == sessionId) googleAuthentication?.Cancel();
+        });
+#endif
+
+    internal static bool IsGoogleSessionId(string? id) =>
+        id is { Length: 43 } && id.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+    private static Uri ValidateAuthenticationAddress(string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo) ||
+            !uri.AbsolutePath.Equals("/api/Authentication/google", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Invalid authentication address.", nameof(address));
+        return uri;
     }
 }

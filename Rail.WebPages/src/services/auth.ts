@@ -1,7 +1,7 @@
 import { readonly, ref } from 'vue';
 import { apiBase } from './api';
 
-export interface Account { id: string; userName: string; email: string; displayName?: string; roles?: string[] }
+export interface Account { id: string; userName: string; email: string; displayName?: string; roles?: string[]; googleLinked?: boolean }
 interface Tokens { accessToken: string; refreshToken: string; expiresIn: number }
 interface Session { refreshToken: string; user: Account | null }
 interface NativeBridge { InvokeDotNet(method: string, args?: unknown[]): Promise<unknown> }
@@ -23,8 +23,12 @@ export class AuthError extends Error {
 }
 
 let bridgeLoading: Promise<void> | undefined;
+function isBundledWebView() {
+  return ['appdir', '0.0.0.1', 'appassets.androidplatform.net'].includes(location.hostname);
+}
+
 export async function bridge() {
-  if (['appdir', '0.0.0.1', 'appassets.androidplatform.net'].includes(location.hostname) && !window.HybridWebView) {
+  if (isBundledWebView() && !window.HybridWebView) {
     bridgeLoading ??= new Promise<void>((resolve, reject) => {
       const script = document.createElement('script');
       script.src = '/_framework/hybridwebview.js';
@@ -135,11 +139,15 @@ export async function authenticatedFetch(path: string, init: RequestInit = {}) {
   return response;
 }
 
-async function loadUser() {
+async function loadUser(confirmedGoogleLink = false) {
   const current = generation;
   const response = await authRequest('me', undefined, accessToken);
   const account: Account = await response.json();
   if (current !== generation || !session) return;
+  if (typeof account.googleLinked !== 'boolean') {
+    account.googleLinked = confirmedGoogleLink ? true
+      : session.user?.id === account.id ? session.user.googleLinked : undefined;
+  }
   const next = { ...session, user: account };
   await persist(next);
   if (current !== generation) { await persist(session); return; }
@@ -188,20 +196,39 @@ export async function logout() {
 
 export async function googleLogin(signal: AbortSignal, code: () => { twoFactorCode?: string; twoFactorRecoveryCode?: string }, link = false,
   onTwoFactor?: () => void) {
-  await initializeAuth();
-  if (link && Date.now() >= expiresAt - 60_000) await refresh();
-  // Reserve a tab during the click gesture so browsers do not block the OAuth window.
-  const native = await bridge();
-  const popup = native ? null : window.open('about:blank', '_blank');
-  if (!native && !popup) throw new Error('برای ورود با گوگل، باز شدن پنجرهٔ جدید را در مرورگر مجاز کنید.');
+  // Open the browser popup before yielding the click gesture.
+  const usesNative = isBundledWebView() || !!window.HybridWebView;
+  let popup = usesNative ? null : window.open('about:blank', '_blank');
+  if (!usesNative && !popup) throw new Error('برای ورود با گوگل، باز شدن پنجرهٔ جدید را در مرورگر مجاز کنید.');
   if (popup) popup.opener = null;
-  const current = generation;
+  const returnToPage = () => {
+    if (!popup) return;
+    popup.close();
+    popup = null;
+    window.focus();
+  };
   try {
-    const response = await authRequest(link ? 'google/link/start' : 'google/start', {}, link ? accessToken : undefined, signal);
+    await initializeAuth();
+    if (link && Date.now() >= expiresAt - 60_000) await refresh();
+    const native = await bridge();
+    const current = generation;
+    const startPath = link ? 'google/link/start' : 'google/start';
+    const response = await authRequest(native ? `${startPath}?returnToApp=true` : startPath, {}, link ? accessToken : undefined, signal);
     const flow = await response.json();
     const url = new URL(flow.authorizationUrl);
     if (url.protocol !== 'https:') throw new Error('نشانی ورود باید امن باشد.');
-    if (native) await native.InvokeDotNet('OpenAuthenticationBrowser', [url.href]);
+    if (native && flow.returnToApp === true) {
+      const stop = () => { void native.InvokeDotNet('CloseGoogleSignIn', [flow.sessionId]).catch(() => {}); };
+      signal.throwIfAborted();
+      signal.addEventListener('abort', stop, { once: true });
+      try {
+        const completed = await native.InvokeDotNet('OpenGoogleSignIn', [url.href, flow.sessionId]);
+        signal.throwIfAborted();
+        if (completed !== true) throw new DOMException('Cancelled', 'AbortError');
+      } finally {
+        signal.removeEventListener('abort', stop);
+      }
+    } else if (native) await native.InvokeDotNet('OpenAuthenticationBrowser', [url.href]);
     else if (popup) popup.location.href = url.href;
     while (Date.now() < Date.parse(flow.expiresAt)) {
       await new Promise<void>((resolve, reject) => {
@@ -215,22 +242,27 @@ export async function googleLogin(signal: AbortSignal, code: () => { twoFactorCo
           sessionId: flow.sessionId, exchangeKey: flow.exchangeKey, ...code(),
         }, link ? accessToken : undefined, signal);
         if (result.status === 202) continue;
+        returnToPage();
         if (!link) {
           if (current === generation) isAdmin.value = false;
           await acceptTokens(await result.json(), current);
-          await loadUser();
+          if (current === generation) await loadUser(true);
+        } else if (current === generation && user.value) {
+          user.value = { ...user.value, googleLinked: true };
+          await loadUser(true).catch(() => { /* The exchange already confirmed the link. */ });
         }
         return;
       } catch (error) {
         if (error instanceof AuthError && ['requires_two_factor', 'invalid_two_factor'].includes(error.code ?? '')) {
           if (!onTwoFactor) throw error;
+          returnToPage();
           onTwoFactor?.(); continue;
         }
         throw error;
       }
     }
     throw new Error('زمان ورود با گوگل تمام شد. دوباره تلاش کنید.');
-  } finally { popup?.close(); }
+  } finally { returnToPage(); }
 }
 
 export function useAuth() { return { user: readonly(user), ready: readonly(ready), isAdmin: readonly(isAdmin), logout }; }

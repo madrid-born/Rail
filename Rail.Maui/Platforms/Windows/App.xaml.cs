@@ -26,5 +26,22 @@ public partial class App : MauiWinUIApplication
         this.InitializeComponent();
     }
 
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        try
+        {
+            if (!await GoogleBrowserReturn.ForwardActivationAsync())
+            {
+                base.OnLaunched(args);
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+        Exit();
+    }
+
     protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
 }

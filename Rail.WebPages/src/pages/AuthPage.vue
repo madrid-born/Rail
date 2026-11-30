@@ -87,7 +87,7 @@ async function google() {
 
 <template>
   <div class="auth-page">
-    <PageHeading :title="title" eyebrow="حساب Rail" description="حساب شما، همراه شما در ریل" />
+    <PageHeading :title="title" description="حساب شما، همراه شما در ریل" />
     <section class="card auth-card" :aria-label="title">
       <template v-if="user">
         <h2>شما وارد حساب شده‌اید</h2>

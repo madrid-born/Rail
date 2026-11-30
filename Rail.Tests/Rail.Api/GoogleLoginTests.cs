@@ -31,7 +31,9 @@ public class GoogleLoginTests
         Assert.Equal(HttpStatusCode.Accepted, (await Exchange(client, session)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,
             (await Exchange(client, session with { ExchangeKey = new string('x', 43) })).StatusCode);
-        await app.CompleteBrowserLogin(session);
+        var completion = await app.CompleteBrowserLogin(session);
+        Assert.Contains("window.close()", completion);
+        Assert.DoesNotContain("rail-app-auth://", completion);
 
         // Google verification alone does not register a Rail account; the client completes the exchange.
         await app.WithUsers(async users => Assert.Null(await users.FindByEmailAsync("rider@gmail.com")));
@@ -47,9 +49,22 @@ public class GoogleLoginTests
         Assert.Equal("rider@gmail.com", me.GetProperty("email").GetString());
         Assert.True(me.GetProperty("emailConfirmed").GetBoolean());
         Assert.Equal("Rider", me.GetProperty("displayName").GetString());
+        Assert.True(me.GetProperty("googleLinked").GetBoolean());
         var refreshed = await client.PostAsJsonAsync("/api/authentication/refresh",
             new { refreshToken = tokens.GetProperty("refreshToken").GetString() });
         Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+    }
+
+    [Fact]
+    public async Task NativeCallbackReturnsToRailWithoutExposingTheExchangeKey()
+    {
+        await using var app = new GoogleApp();
+        using var client = app.NewClient();
+        var session = await Start(client, "google/start?returnToApp=true");
+        var completion = await app.CompleteBrowserLogin(session);
+        Assert.Contains($"rail-app-auth://google/complete/{session.SessionId}", completion);
+        Assert.DoesNotContain(session.ExchangeKey, completion);
+        Assert.Equal(HttpStatusCode.OK, (await Exchange(client, session)).StatusCode);
     }
 
     [Fact]
@@ -109,11 +124,15 @@ public class GoogleLoginTests
         var passwordLogin = await client.PostAsJsonAsync("/api/authentication/login", new { email = "rider@gmail.com", password = "Rail-Test123!" });
         var tokens = await passwordLogin.Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.GetProperty("accessToken").GetString());
+        var beforeLink = await client.GetFromJsonAsync<JsonElement>("/api/authentication/me");
+        Assert.False(beforeLink.GetProperty("googleLinked").GetBoolean());
         var linkSession = await Start(client, "google/link/start");
         await app.CompleteBrowserLogin(linkSession);
         using var anonymous = app.NewClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await Exchange(anonymous, linkSession)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Exchange(client, linkSession)).StatusCode);
+        var afterLink = await client.GetFromJsonAsync<JsonElement>("/api/authentication/me");
+        Assert.True(afterLink.GetProperty("googleLinked").GetBoolean());
         var loginSession = await Start(anonymous);
         await app.CompleteBrowserLogin(loginSession);
         Assert.Equal(HttpStatusCode.OK, (await Exchange(anonymous, loginSession)).StatusCode);
@@ -258,7 +277,7 @@ public class GoogleLoginTests
         public HttpClient NewClient() => CreateClient(new WebApplicationFactoryClientOptions
             { BaseAddress = new Uri("https://localhost:7130"), AllowAutoRedirect = false });
 
-        public async Task CompleteBrowserLogin(LoginSession session, bool cancel = false)
+        public async Task<string> CompleteBrowserLogin(LoginSession session, bool cancel = false)
         {
             using var browser = NewClient();
             var start = await browser.GetAsync(session.AuthorizationUrl);
@@ -271,9 +290,11 @@ public class GoogleLoginTests
             var response = await browser.GetAsync("/signin-google?" + (cancel ? "error=access_denied" : "code=test-code") + "&state=" + state);
             Assert.Equal(cancel ? HttpStatusCode.BadRequest : HttpStatusCode.OK, response.StatusCode);
             Assert.Null(response.Headers.Location);
-            Assert.DoesNotContain("accessToken", await response.Content.ReadAsStringAsync());
+            var content = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("accessToken", content);
             Assert.DoesNotContain(response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
                 value => value.Contains(".AspNetCore.Identity"));
+            return content;
         }
 
         public async Task WithUsers(Func<UserManager<ApplicationUser>, Task> action)

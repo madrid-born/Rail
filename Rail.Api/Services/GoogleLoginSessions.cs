@@ -13,12 +13,12 @@ public sealed class GoogleLoginSessions(TimeProvider clock) : IDisposable
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 1000 });
 
-    public (string Id, string ExchangeKey, DateTimeOffset ExpiresAt) Create(string? linkUserId)
+    public (string Id, string ExchangeKey, DateTimeOffset ExpiresAt) Create(string? linkUserId, bool returnToApp)
     {
         var id = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var key = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var expiresAt = clock.GetUtcNow() + Lifetime;
-        cache.Set(id, new Session(Hash(key), expiresAt, linkUserId),
+        cache.Set(id, new Session(Hash(key), expiresAt, linkUserId, returnToApp),
             new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = Lifetime, Size = 1 });
         return (id, key, expiresAt);
     }
@@ -45,15 +45,16 @@ public sealed class GoogleLoginSessions(TimeProvider clock) : IDisposable
         }
     }
 
-    public void Complete(string? id, GoogleAccount? account)
+    public bool? Complete(string? id, GoogleAccount? account)
     {
         var session = id is null ? null : Find(id);
-        if (session is null) return;
+        if (session is null) return null;
         lock (session)
         {
-            if (!session.Started || session.Completed) return;
+            if (!session.Started || session.Completed) return null;
             session.Account = account;
             session.Completed = true;
+            return session.ReturnToApp;
         }
     }
 
@@ -61,11 +62,12 @@ public sealed class GoogleLoginSessions(TimeProvider clock) : IDisposable
     public void Dispose() => cache.Dispose();
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 
-    public sealed class Session(byte[] keyHash, DateTimeOffset expiresAt, string? linkUserId)
+    public sealed class Session(byte[] keyHash, DateTimeOffset expiresAt, string? linkUserId, bool returnToApp)
     {
         public byte[] KeyHash { get; } = keyHash;
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
         public string? LinkUserId { get; } = linkUserId;
+        public bool ReturnToApp { get; } = returnToApp;
         public SemaphoreSlim ExchangeLock { get; } = new(1, 1);
         public bool Started { get; set; }
         public bool Completed { get; set; }

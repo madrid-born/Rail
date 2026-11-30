@@ -2,7 +2,7 @@
 import { inject, onBeforeUnmount, watch } from 'vue';
 import { pageHeadingKey } from '../composables/pageHeading';
 
-const props = defineProps<{ title: string; eyebrow?: string; description: string; color?: string }>();
+const props = defineProps<{ title: string; description: string; color?: string }>();
 const heading = inject(pageHeadingKey, undefined);
 const owner = Symbol('heading-owner');
 watch([() => props.title, () => props.color], ([title, color]) => {
@@ -15,7 +15,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-heading">
-    <span v-if="eyebrow" class="eyebrow">{{ eyebrow }}</span>
     <h1>{{ title }}</h1>
     <p>{{ description }}</p>
   </div>

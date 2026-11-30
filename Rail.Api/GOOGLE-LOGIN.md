@@ -50,8 +50,13 @@ Google's setup reference: https://learn.microsoft.com/aspnet/core/security/authe
 2. Keep the session ID and exchange key in memory. Open `authorizationUrl` in the
    **system browser**, not an embedded WebView. The API redirects to Google, exchanges
    the Google authorization code on the server, validates OAuth state/correlation,
-   and displays a message asking the user to return to Rail. `/signin-google` is
-   handled by authentication middleware, not by a controller action.
+   and serves a completion page that closes sign-in popups where the browser permits it.
+   `/signin-google` is handled by authentication middleware.
+   The installed app requests `?returnToApp=true` when starting sign-in or linking.
+   The start response echoes `returnToApp: true` for that flow, and the completion
+   page opens `rail-app-auth://google/complete/{sessionId}`. Windows browsers may
+   ask for permission to open Rail and may leave their external tab open. The
+   completion page includes an **Open Rail** link if automatic activation is blocked.
 
 3. Poll `POST /api/authentication/google/exchange` every two seconds, stopping at
    `expiresAt`, with this JSON body:

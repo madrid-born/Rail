@@ -13,15 +13,16 @@ public partial class AuthenticationController
 {
     [AllowAnonymous]
     [HttpPost("google/start")]
-    public Task<IActionResult> StartGoogleLogin() => CreateGoogleSession(null);
+    public Task<IActionResult> StartGoogleLogin([FromQuery] bool returnToApp = false) =>
+        CreateGoogleSession(null, returnToApp);
 
     [HttpPost("google/link/start")]
-    public async Task<IActionResult> StartGoogleLink()
+    public async Task<IActionResult> StartGoogleLink([FromQuery] bool returnToApp = false)
     {
         var user = await users.GetUserAsync(User);
         if (user is null || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
             return Unauthorized();
-        return await CreateGoogleSession(user.Id);
+        return await CreateGoogleSession(user.Id, returnToApp);
     }
 
     [AllowAnonymous]
@@ -155,18 +156,18 @@ public partial class AuthenticationController
         }
     }
 
-    private async Task<IActionResult> CreateGoogleSession(string? linkUserId)
+    private async Task<IActionResult> CreateGoogleSession(string? linkUserId, bool returnToApp)
     {
         Response.Headers.CacheControl = "no-store";
         if (await authenticationSchemes.GetSchemeAsync(GoogleDefaults.AuthenticationScheme) is null)
             return GoogleUnavailable();
-        var session = googleSessions.Create(linkUserId);
+        var session = googleSessions.Create(linkUserId, returnToApp);
         if (googleSessions.Find(session.Id) is null)
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
                 new { message = "Too many pending Google logins. Try again shortly." });
         var authorizationUrl = Url.ActionLink(nameof(GoogleLogin), values: new { sessionId = session.Id })
             ?? throw new InvalidOperationException("Could not generate Google login URL.");
-        return Ok(new { sessionId = session.Id, exchangeKey = session.ExchangeKey, authorizationUrl, expiresAt = session.ExpiresAt });
+        return Ok(new { sessionId = session.Id, exchangeKey = session.ExchangeKey, authorizationUrl, expiresAt = session.ExpiresAt, returnToApp });
     }
 
     private ObjectResult GoogleUnavailable() => StatusCode(StatusCodes.Status503ServiceUnavailable,

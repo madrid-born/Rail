@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from 'vite';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
 import serveStatic from 'serve-static';
@@ -12,8 +13,11 @@ export default defineConfig(({ mode }) => {
   const parsed = new URL(apiUrl);
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash || parsed.username || parsed.password)
     throw new Error('VITE_API_BASE_URL must be an HTTP(S) API base URL without credentials, a query or a fragment.');
+  const mauiProject = readFileSync(new URL('../Rail.Maui/Rail.Maui.csproj', import.meta.url), 'utf8');
+  const previewVersion = /<ApplicationDisplayVersion>\s*([^<]+?)\s*<\/ApplicationDisplayVersion>/.exec(mauiProject)?.[1] ?? '';
   return {
     envDir,
+    define: { __RAIL_PREVIEW_VERSION__: JSON.stringify(previewVersion) },
     plugins: [vue(), railMapSearchIndex(), {
       name: 'rail-local-map-assets',
       configureServer(server) {

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import AccountProfile from '../components/AccountProfile.vue';
+import AppIcon from '../components/AppIcon.vue';
 import PageHeading from '../components/PageHeading.vue';
 import { useTheme } from '../composables/useTheme';
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
-import { googleLogin, useAuth } from '../services/auth';
+import { useAuth } from '../services/auth';
 import { useMapPreferences } from '../services/mapPreferences';
 import { checkNetworkCache, useNetworkCache } from '../services/network';
 
@@ -22,55 +24,24 @@ async function refreshNetwork() {
   networkMessage.value = success ? 'اطلاعات ایستگاه‌ها و مسیرها به‌روز شد.'
     : 'دریافت اطلاعات تازه انجام نشد. اطلاعات ذخیره‌شده حفظ شد.';
 }
-const { user, ready, isAdmin, logout } = useAuth();
-const busy = ref(false);
-const message = ref('');
-let controller: AbortController | undefined;
-onBeforeUnmount(() => controller?.abort());
-async function signOut() {
-  busy.value = true; message.value = '';
-  try { await logout(); }
-  catch { message.value = 'حذف نشست ذخیره‌شده انجام نشد. دوباره تلاش کنید.'; }
-  finally { busy.value = false; }
-}
-async function linkGoogle() {
-  busy.value = true; message.value = '';
-  controller = new AbortController();
-  try { await googleLogin(controller.signal, () => ({}), true); message.value = 'حساب گوگل متصل شد.'; }
-  catch (cause) {
-    if (!(cause instanceof DOMException && cause.name === 'AbortError'))
-      message.value = cause instanceof Error ? cause.message : 'اتصال حساب انجام نشد.';
-  } finally { busy.value = false; controller = undefined; }
-}
+const { user, ready } = useAuth();
 </script>
 
 <template>
-  <PageHeading title="تنظیمات" eyebrow="Rail، به سلیقهٔ شما" description="حساب کاربری و ظاهر برنامه را مدیریت کنید." />
+  <PageHeading title="تنظیمات" description="حساب کاربری و ظاهر برنامه را مدیریت کنید." />
   <section class="card account-card" aria-labelledby="account-title">
-    <h2 id="account-title">حساب کاربری</h2>
+    <div class="account-heading">
+      <h2 id="account-title">حساب کاربری</h2>
+      <RouterLink :to="{ name: 'account-edit' }" class="account-edit-link"
+        aria-label="ویرایش حساب شخصی" title="ویرایش حساب شخصی">
+        <AppIcon name="settings" />
+      </RouterLink>
+    </div>
     <p v-if="!ready" role="status">در حال بررسی حساب…</p>
-    <template v-else-if="user">
-      <div class="account-profile">
-        <span class="account-avatar" aria-hidden="true">{{ (user.displayName || user.userName || user.email).slice(0, 1).toUpperCase() }}</span>
-        <div class="account-identity">
-          <div class="account-name">
-            <strong dir="auto">{{ user.displayName || user.userName || user.email }}</strong>
-            <RouterLink v-if="isAdmin" :to="{ name: 'admin' }" class="button admin-link">پنل ادمین</RouterLink>
-          </div>
-          <p dir="ltr">{{ user.email }}</p>
-        </div>
-      </div>
-      <div class="account-actions">
-        <button class="button google-button" :disabled="busy" @click="linkGoogle">اتصال حساب گوگل</button>
-        <button class="text-button" :disabled="busy" @click="signOut">خروج از حساب</button>
-        <button v-if="controller" class="text-button" @click="controller?.abort()">لغو اتصال</button>
-      </div>
-    </template>
-    <template v-else>
-      <p>برای دسترسی به حساب خود وارد شوید یا حساب بسازید.</p>
-      <RouterLink to="/login" class="button">ورود / ساخت حساب</RouterLink>
-    </template>
-    <p v-if="message" role="status">{{ message }}</p>
+    <RouterLink v-else-if="user" :to="{ name: 'account-edit' }" class="account-profile-link" title="ویرایش حساب شخصی">
+      <AccountProfile :user="user" class="account-summary" />
+    </RouterLink>
+    <RouterLink v-else :to="{ name: 'login' }" class="button">ورود / ساخت حساب</RouterLink>
   </section>
   <section class="card" aria-labelledby="appearance-title">
     <h2 id="appearance-title">تنظیمات برنامه</h2>
@@ -109,8 +80,21 @@ async function linkGoogle() {
 </template>
 
 <style scoped>
-.account-identity { min-width: 0; }
-.account-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
-.account-name strong { min-width: 0; }
-.admin-link { margin: 0; padding-inline: 12px; font-size: .875rem; white-space: nowrap; }
+.account-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.account-heading h2 { margin: 0; }
+.account-profile-link { display: block; border-radius: 12px; text-decoration: none; }
+.account-summary { margin-block-end: 0; }
+.account-edit-link {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--canvas);
+  color: var(--teal);
+}
+.account-edit-link:hover { background: var(--active); }
+.account-edit-link svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; }
 </style>

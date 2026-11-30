@@ -34,6 +34,7 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: AuthPage, meta: { title: 'ورود', backFallback: 'settings' } },
     { path: '/register', name: 'register', component: AuthPage, meta: { title: 'ساخت حساب', backFallback: 'settings' } },
     { path: '/recover', name: 'recover', component: AuthPage, meta: { title: 'بازیابی رمز عبور', backFallback: 'settings' } },
+    { path: '/settings/account', name: 'account-edit', component: () => import('./pages/AccountEditPage.vue'), meta: { title: 'ویرایش حساب شخصی', backFallback: 'settings' } },
     { path: '/settings/admin', name: 'admin', component: () => import('./pages/AdminPage.vue'), meta: { title: 'پنل ادمین', backFallback: 'settings' } },
     ...pages.map(({ name, path, title }) => ({
       name, path, component: pageComponents[name], meta: { title },

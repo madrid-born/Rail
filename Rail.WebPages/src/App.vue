@@ -6,10 +6,12 @@ import AppHeader from './components/AppHeader.vue';
 import BottomNavigation from './components/BottomNavigation.vue';
 import StaleDataDialog from './components/StaleDataDialog.vue';
 import MapPreferencesDialog from './components/MapPreferencesDialog.vue';
+import AppNoticeDialog from './components/AppNoticeDialog.vue';
 import { checkNetworkCache, useNetworkCache } from './services/network';
 import { initializeTimetableCache, onTimetableVisibilityChange } from './services/timetable';
 import { initializeAuth, resumeAuth } from './services/auth';
 import { pageHeadingKey } from './composables/pageHeading';
+import { useAppNotices } from './composables/useAppNotices';
 import type { PageHeadingState } from './composables/pageHeading';
 
 const route = useRoute();
@@ -19,6 +21,7 @@ const pageHeading = shallowRef<PageHeadingState>();
 provide(pageHeadingKey, pageHeading);
 const content = ref<HTMLElement>();
 const { staleWarning, dismissWarning } = useNetworkCache();
+const { notice, markShown, dismiss, openLink } = useAppNotices();
 let authTimer: ReturnType<typeof setInterval> | undefined;
 
 function onVisibilityChange() {
@@ -64,8 +67,10 @@ watch(() => route.fullPath, async () => {
     <RouterView />
   </main>
   <BottomNavigation />
-  <StaleDataDialog :open="staleWarning" @dismiss="dismissWarning" />
+  <StaleDataDialog v-if="!notice" :open="staleWarning" @dismiss="dismissWarning" />
   <MapPreferencesDialog />
+  <AppNoticeDialog v-if="notice" :key="notice.id" :notice="notice" :open-link="openLink"
+    @shown="markShown" @dismiss="dismiss" />
 </template>
 
 <style scoped>

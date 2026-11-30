@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.Data;
@@ -128,7 +129,8 @@ public partial class AuthenticationController(
             user.PhoneNumberConfirmed, user.TwoFactorEnabled,
             displayName = (await users.GetClaimsAsync(user)).FirstOrDefault(claim => claim.Type == "rail:display-name")?.Value
                 ?? user.UserName,
-            roles = await users.GetRolesAsync(user)
+            roles = await users.GetRolesAsync(user),
+            googleLinked = (await users.GetLoginsAsync(user)).Any(login => login.LoginProvider == GoogleDefaults.AuthenticationScheme)
         });
     }
 
