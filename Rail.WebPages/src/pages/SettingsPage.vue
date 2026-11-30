@@ -22,7 +22,7 @@ async function refreshNetwork() {
   networkMessage.value = success ? 'اطلاعات ایستگاه‌ها و مسیرها به‌روز شد.'
     : 'دریافت اطلاعات تازه انجام نشد. اطلاعات ذخیره‌شده حفظ شد.';
 }
-const { user, ready, logout } = useAuth();
+const { user, ready, isAdmin, logout } = useAuth();
 const busy = ref(false);
 const message = ref('');
 let controller: AbortController | undefined;
@@ -52,7 +52,13 @@ async function linkGoogle() {
     <template v-else-if="user">
       <div class="account-profile">
         <span class="account-avatar" aria-hidden="true">{{ (user.displayName || user.userName || user.email).slice(0, 1).toUpperCase() }}</span>
-        <div><strong dir="auto">{{ user.displayName || user.userName || user.email }}</strong><p dir="ltr">{{ user.email }}</p></div>
+        <div class="account-identity">
+          <div class="account-name">
+            <strong dir="auto">{{ user.displayName || user.userName || user.email }}</strong>
+            <RouterLink v-if="isAdmin" :to="{ name: 'admin' }" class="button admin-link">پنل ادمین</RouterLink>
+          </div>
+          <p dir="ltr">{{ user.email }}</p>
+        </div>
       </div>
       <div class="account-actions">
         <button class="button google-button" :disabled="busy" @click="linkGoogle">اتصال حساب گوگل</button>
@@ -101,3 +107,10 @@ async function linkGoogle() {
     <p v-if="networkMessage" role="status">{{ networkMessage }}</p>
   </section>
 </template>
+
+<style scoped>
+.account-identity { min-width: 0; }
+.account-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.account-name strong { min-width: 0; }
+.admin-link { margin: 0; padding-inline: 12px; font-size: .875rem; white-space: nowrap; }
+</style>

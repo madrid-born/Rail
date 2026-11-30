@@ -1,7 +1,7 @@
 import { readonly, ref } from 'vue';
 import { apiBase } from './api';
 
-export interface Account { id: string; userName: string; email: string; displayName?: string }
+export interface Account { id: string; userName: string; email: string; displayName?: string; roles?: string[] }
 interface Tokens { accessToken: string; refreshToken: string; expiresIn: number }
 interface Session { refreshToken: string; user: Account | null }
 interface NativeBridge { InvokeDotNet(method: string, args?: unknown[]): Promise<unknown> }
@@ -10,6 +10,7 @@ declare global { interface Window { HybridWebView?: NativeBridge } }
 const storageKey = 'rail.auth.session.v1';
 const user = ref<Account | null>(null);
 const ready = ref(false);
+const isAdmin = ref(false);
 let session: Session | null = null;
 let accessToken = '';
 let expiresAt = 0;
@@ -95,6 +96,7 @@ async function clearSession() {
   accessToken = '';
   expiresAt = 0;
   user.value = null;
+  isAdmin.value = false;
   await persist(null);
 }
 
@@ -119,14 +121,17 @@ async function refresh() {
 // All protected API calls can share this function, including future saved-item APIs.
 export async function authenticatedFetch(path: string, init: RequestInit = {}) {
   await initializeAuth();
+  const current = generation;
   if (session && Date.now() >= expiresAt - 60_000) await refresh();
   const send = () => {
+    init.signal?.throwIfAborted();
+    if (current !== generation) throw new AuthError(401, undefined, 'نشست تغییر کرده است. دوباره تلاش کنید.');
     const headers = new Headers(init.headers);
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
     return fetch(`${apiBase}${path}`, { ...init, headers, cache: 'no-store' });
   };
   let response = await send();
-  if (response.status === 401 && session) { await refresh(); response = await send(); }
+  if (response.status === 401 && session && current === generation) { await refresh(); response = await send(); }
   return response;
 }
 
@@ -140,6 +145,7 @@ async function loadUser() {
   if (current !== generation) { await persist(session); return; }
   session = next;
   user.value = account;
+  isAdmin.value = account.roles?.includes('Admin') === true;
 }
 
 export function initializeAuth(): Promise<void> {
@@ -167,6 +173,7 @@ export async function login(email: string, password: string, twoFactorCode?: str
   await initializeAuth();
   const current = ++generation;
   const response = await authRequest('login', { email, password, twoFactorCode, twoFactorRecoveryCode });
+  if (current === generation) isAdmin.value = false;
   await acceptTokens(await response.json(), current);
   await loadUser();
 }
@@ -208,7 +215,11 @@ export async function googleLogin(signal: AbortSignal, code: () => { twoFactorCo
           sessionId: flow.sessionId, exchangeKey: flow.exchangeKey, ...code(),
         }, link ? accessToken : undefined, signal);
         if (result.status === 202) continue;
-        if (!link) { await acceptTokens(await result.json(), current); await loadUser(); }
+        if (!link) {
+          if (current === generation) isAdmin.value = false;
+          await acceptTokens(await result.json(), current);
+          await loadUser();
+        }
         return;
       } catch (error) {
         if (error instanceof AuthError && ['requires_two_factor', 'invalid_two_factor'].includes(error.code ?? '')) {
@@ -222,4 +233,4 @@ export async function googleLogin(signal: AbortSignal, code: () => { twoFactorCo
   } finally { popup?.close(); }
 }
 
-export function useAuth() { return { user: readonly(user), ready: readonly(ready), logout }; }
+export function useAuth() { return { user: readonly(user), ready: readonly(ready), isAdmin: readonly(isAdmin), logout }; }

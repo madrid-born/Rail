@@ -87,7 +87,6 @@ async function google() {
 
 <template>
   <div class="auth-page">
-    <RouterLink to="/settings" class="auth-back">بازگشت به تنظیمات</RouterLink>
     <PageHeading :title="title" eyebrow="حساب Rail" description="حساب شما، همراه شما در ریل" />
     <section class="card auth-card" :aria-label="title">
       <template v-if="user">
