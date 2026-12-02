@@ -94,12 +94,12 @@ No separate station, network, account, or initial train-board request is made
 when opening this public page, including a cold deep link. Opening a train's
 journey uses the stop times already present in the response.
 
-Station metadata and timetable headers are cached on the server for up to one
-minute. Train positions and next arrivals are recalculated for every request;
-they are not frozen in that cache. The board first queries trip headers and
-only the selected station's stop, then fetches full journeys in a batch for
-active trains and the next train in each direction. Malformed journeys are
-discarded and the next valid candidate is checked.
+Station metadata and each line's timetable are cached on the server for up to
+one minute. A single SQL Server batch loads the line's route memberships and
+ordered stop times. Station boards share that timetable and calculate positions
+and next arrivals for the requested instant. They also reuse holiday decisions
+for up to one minute, within the original 24-hour freshness window. Malformed
+journeys are discarded and the next valid candidate is checked.
 
 Subsequent line changes, resume, and 30-second refreshes use the lighter endpoint:
 

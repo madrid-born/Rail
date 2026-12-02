@@ -462,6 +462,34 @@ public class TimeTableCacheTests
     }
 
     [Fact]
+    public async Task StationBoardSkipsAnInvalidNextArrivalAndRecalculatesFromTheCachedSchedule()
+    {
+        await using var app = new CacheApp();
+        await app.Seed(db =>
+        {
+            AddTrip(db, 1);
+            AddTrip(db, 2);
+            var invalidStop = db.ScheduledStopTimes.Local.Single(stop => stop.TripId == 1 && stop.Sequence == 3);
+            invalidStop.ArrivalTime = new TimeOnly(10, 5);
+        });
+        using var client = app.Client();
+        const string url = "/api/timetable/stations/b/board?lineId=1&dateTime=2026-11-11T";
+        var upcoming = (await client.GetFromJsonAsync<StationTrainBoard>(url + "09:50:00"))!;
+        Assert.Equal(2, Assert.Single(upcoming.NextArrivals).TripId);
+        Assert.Null(Assert.Single(upcoming.Trips).Position);
+
+        var active = (await client.GetFromJsonAsync<StationTrainBoard>(url + "10:11:00"))!;
+        Assert.Equal(2, Assert.Single(active.NextArrivals).TripId);
+        Assert.Equal(new TimeTablePosition("b", null, null), Assert.Single(active.Trips).Position);
+
+        app.Holidays.Reply = _ => Json(new { is_holiday = true });
+        app.Clock.Now += TimeSpan.FromHours(24);
+        var holiday = (await client.GetFromJsonAsync<StationTrainBoard>(url + "10:11:00"))!;
+        Assert.Empty(holiday.NextArrivals);
+        Assert.Empty(holiday.Trips);
+    }
+
+    [Fact]
     public async Task StationBoardKeepsOvernightServiceDatesAndDwellTimes()
     {
         await using var app = new CacheApp();

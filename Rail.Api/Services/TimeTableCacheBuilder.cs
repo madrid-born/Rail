@@ -4,109 +4,74 @@ using Rail.Api.Models;
 
 namespace Rail.Api.Services;
 
-public sealed class TimeTableCacheBuilder(AppDbContext db, HolidayCalendar holidays, IMemoryCache cache)
+public sealed partial class TimeTableCacheBuilder(AppDbContext db, HolidayCalendar holidays, IMemoryCache cache)
 {
-    private async Task<StationTemplates> LoadStationTemplates(string stationId, byte lineId,
-        CancellationToken cancellationToken)
-    {
-        var key = (nameof(StationTemplates), stationId, lineId);
-        return (await cache.GetOrCreateAsync(key, async entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
-            var boardingRoutes = (await db.MetroRoutes.AsNoTracking()
-                .Where(route => route.LineId == lineId && route.Stops.Any(stop => stop.StationId == stationId
-                    && stop.IsOperational && stop.Station.IsOperational
-                    && stop.Station.Lines.Any(line => line.LineId == lineId && line.IsOperational)))
-                .Select(route => route.Id).ToArrayAsync(cancellationToken)).ToHashSet();
-            var templates = await db.ScheduledTrips.AsNoTracking()
-                .Where(trip => trip.ScheduleGroup.Route.LineId == lineId
-                    && trip.ScheduleGroup.Route.Stops.Any(stop => stop.StationId == stationId))
-                .Select(trip => new TripTemplate(trip.Id, trip.ScheduleGroup.RouteId,
-                    trip.ScheduleGroup.Route.LineId, trip.DayTypeCode, trip.DirectionStationId,
-                    trip.DepartureTime, trip.DepartureDayOffset, trip.ArrivalTime, trip.ArrivalDayOffset,
-                    trip.StopTimes.Where(stop => stop.StationId == stationId).OrderBy(stop => stop.Sequence).Select(stop => new StopTemplate(stop.Sequence,
-                        stop.StationId, stop.ArrivalTime, stop.ArrivalDayOffset, stop.DepartureTime, stop.DepartureDayOffset)).ToArray()))
-                .ToArrayAsync(cancellationToken);
-            return new StationTemplates(boardingRoutes, templates);
-        }))!;
-    }
-
     public async Task<StationTrainBoard> BuildStationAsync(string stationId, byte lineId, DateTimeOffset at,
         CancellationToken cancellationToken)
     {
         var date = DateOnly.FromDateTime(at.DateTime);
         var until = at.AddHours(24);
-        var data = await LoadStationTemplates(stationId, lineId, cancellationToken);
-        var (boardingRoutes, templates) = data;
-        // First read only trip headers and this station's stop. Loading every stop
-        // of every future trip dominates both SQL execution and materialization.
-        var candidatesByDate = new List<(TripTemplate Trip, DateOnly Date, StationBoardStop[] Target)>();
+        var schedule = await LoadLineSchedule(lineId, cancellationToken);
+        var station = db.Database.IsSqlServer() ? stationId.TrimEnd(' ') : stationId;
+        var routes = schedule.RoutesByStation[station].ToDictionary(route => route.RouteId, route => route.CanBoard);
+        var templates = routes.Keys.SelectMany(route => schedule.TripsByRoute[route]).ToArray();
+        var occurrences = new List<(TripTemplate Trip, DateOnly Date, bool Active)>();
+        var arrivals = new List<StationNextArrival>();
         var maximumOffset = templates.Length == 0 ? 0 : templates.Max(trip => (int)trip.ArrivalDayOffset);
         for (var offset = -Math.Min(maximumOffset, date.DayNumber); offset <= 1; offset++)
         {
-            var serviceDate = date.AddDays(offset);
-            var candidates = templates.Where(trip => At(serviceDate, trip.ArrivalTime, trip.ArrivalDayOffset) >= at
-                && At(serviceDate, trip.DepartureTime, trip.DepartureDayOffset) <= until).ToArray();
-            if (candidates.Length == 0) continue;
-            var day = await holidays.GetDayAsync(serviceDate, cancellationToken);
-            foreach (var trip in candidates.Where(trip => trip.DayTypeCode == day.DayTypeCode))
-            {
-                var target = trip.Stops.Select(stop => new StationBoardStop(stop.Sequence, stop.Station,
-                    At(serviceDate, stop.ArrivalTime, stop.ArrivalDayOffset),
-                    stop.DepartureTime is { } time && stop.DepartureDayOffset is { } dayOffset
-                        ? At(serviceDate, time, dayOffset) : (DateTimeOffset?)null)).ToArray();
-                candidatesByDate.Add((trip, serviceDate, target));
-            }
-        }
-
-        var fullStops = new Dictionary<long, StopTemplate[]>();
-        var invalid = new HashSet<long>();
-        StationNextArrival[] NextArrivals() => candidatesByDate.Where(item => !invalid.Contains(item.Trip.Id)
-                && boardingRoutes.Contains(item.Trip.RouteId)).SelectMany(item => item.Target.Where(stop =>
-                (stop.DepartureAt ?? stop.ArrivalAt) >= at && stop.ArrivalAt <= until)
-            .Select(stop => new StationNextArrival(item.Trip.RouteId, item.Trip.DirectionStationId, item.Trip.Id,
-                item.Date, stop.ArrivalAt, stop.DepartureAt)))
-            .GroupBy(arrival => (arrival.RouteId, arrival.DirectionStationId))
-            .Select(group => group.OrderBy(arrival => arrival.ArrivalAt).ThenBy(arrival => arrival.TripId).First()).ToArray();
-
-        StationNextArrival[] next;
-        // Normally one batched stop query: active trains and the next train in
-        // each direction only. Invalid schedules fall through to the next valid
-        // candidate without hiding a later arrival or inventing a position.
-        while (true)
-        {
             cancellationToken.ThrowIfCancellationRequested();
-            next = NextArrivals();
-            var wanted = candidatesByDate.Where(item => !invalid.Contains(item.Trip.Id)
-                    && At(item.Date, item.Trip.DepartureTime, item.Trip.DepartureDayOffset) <= at
-                    && At(item.Date, item.Trip.ArrivalTime, item.Trip.ArrivalDayOffset) >= at)
-                .Select(item => item.Trip.Id).Concat(next.Select(arrival => arrival.TripId)).Distinct()
-                .Where(id => !fullStops.ContainsKey(id)).ToArray();
-            if (wanted.Length == 0) break;
-            var rows = await db.ScheduledStopTimes.AsNoTracking().Where(stop => wanted.Contains(stop.TripId))
-                .OrderBy(stop => stop.Sequence).Select(stop => new { stop.TripId,
-                    Stop = new StopTemplate(stop.Sequence, stop.StationId, stop.ArrivalTime, stop.ArrivalDayOffset,
-                        stop.DepartureTime, stop.DepartureDayOffset) }).ToArrayAsync(cancellationToken);
-            var stopsByTrip = rows.ToLookup(row => row.TripId, row => row.Stop);
-            foreach (var id in wanted)
+            var serviceDate = date.AddDays(offset);
+            TimeTableServiceDay? day = null;
+            foreach (var trip in templates)
             {
-                var stops = stopsByTrip[id].ToArray();
-                fullStops[id] = stops;
-                if (!ValidStops(TimedStops(date, stops))) invalid.Add(id);
+                if (At(serviceDate, trip.ArrivalTime, trip.ArrivalDayOffset) < at) continue;
+                var departure = At(serviceDate, trip.DepartureTime, trip.DepartureDayOffset);
+                if (departure > until) continue;
+                day ??= await holidays.GetCachedDayAsync(serviceDate, cache, cancellationToken);
+                if (trip.DayTypeCode != day.DayTypeCode) continue;
+
+                occurrences.Add((trip, serviceDate, departure <= at));
+                if (!routes[trip.RouteId]) continue;
+                foreach (var stop in trip.Stops)
+                {
+                    if (stop.Station != station) continue;
+                    var target = TimeStop(serviceDate, stop);
+                    if ((target.DepartureAt ?? target.ArrivalAt) >= at && target.ArrivalAt <= until)
+                        arrivals.Add(new StationNextArrival(trip.RouteId, trip.DirectionStationId, trip.Id,
+                            serviceDate, target.ArrivalAt, target.DepartureAt));
+                }
             }
         }
 
+        var validity = new Dictionary<long, bool>();
+        bool IsValid(long id)
+        {
+            if (!validity.TryGetValue(id, out var valid))
+                validity[id] = valid = ValidStops(TimedStops(date, schedule.TripsById[id].Stops));
+            return valid;
+        }
+
+        var next = arrivals.GroupBy(arrival => (arrival.RouteId, arrival.DirectionStationId))
+            .Select(group => group.OrderBy(arrival => arrival.ArrivalAt).ThenBy(arrival => arrival.TripId)
+                .FirstOrDefault(arrival => IsValid(arrival.TripId)))
+            .OfType<StationNextArrival>().ToArray();
         var needed = next.Select(arrival => (arrival.TripId, arrival.ServiceDate)).ToHashSet();
-        var occurrences = candidatesByDate.Where(item => !invalid.Contains(item.Trip.Id) && fullStops.ContainsKey(item.Trip.Id))
-            .Select(item => {
-                var stops = TimedStops(item.Date, fullStops[item.Trip.Id]);
-                return new StationBoardTrip(item.Trip.Id, item.Date, item.Trip.RouteId, item.Trip.LineId,
-                    item.Trip.DirectionStationId, Position(at, stops),
-                    stops.Select(stop => new StationBoardStop(stop.Sequence, stop.Station, stop.ArrivalAt, stop.DepartureAt)).ToArray());
-            });
+        var wanted = occurrences.Where(item => item.Active).Select(item => item.Trip.Id)
+            .Concat(next.Select(arrival => arrival.TripId)).ToHashSet();
+        var trips = new List<StationBoardTrip>();
+        foreach (var (trip, serviceDate, _) in occurrences)
+        {
+            if (!wanted.Contains(trip.Id) || !IsValid(trip.Id)) continue;
+            var stops = TimedStops(serviceDate, trip.Stops);
+            var position = Position(at, stops);
+            if (position is null && !needed.Contains((trip.Id, serviceDate))) continue;
+            trips.Add(new StationBoardTrip(trip.Id, serviceDate, trip.RouteId, trip.LineId, trip.DirectionStationId,
+                position, stops.Select(stop => new StationBoardStop(stop.Sequence, stop.Station, stop.ArrivalAt, stop.DepartureAt)).ToArray()));
+        }
+
         return new StationTrainBoard(stationId, lineId, at, until, next,
-            occurrences.Where(trip => trip.Position is not null || needed.Contains((trip.Id, trip.ServiceDate)))
-                .OrderBy(trip => trip.Stops[0].ArrivalAt).ThenBy(trip => trip.Id).ToArray());
+            trips.OrderBy(trip => trip.Stops[0].ArrivalAt).ThenBy(trip => trip.Id).ToArray());
     }
 
     public async Task<TimeTableCacheTrip[]> BuildAsync(DateTimeOffset at, CancellationToken cancellationToken)
@@ -164,9 +129,12 @@ public sealed class TimeTableCacheBuilder(AppDbContext db, HolidayCalendar holid
     private static DateTimeOffset At(DateOnly date, TimeOnly time, int offset) =>
         TehranTime.Local(date.AddDays(offset).ToDateTime(time));
 
-    private static TimedStop[] TimedStops(DateOnly date, StopTemplate[] stops) => stops.Select(stop => new TimedStop(
+    private static TimedStop[] TimedStops(DateOnly date, StopTemplate[] stops) =>
+        stops.Select(stop => TimeStop(date, stop)).ToArray();
+
+    private static TimedStop TimeStop(DateOnly date, StopTemplate stop) => new(
         stop.Sequence, stop.Station, At(date, stop.ArrivalTime, stop.ArrivalDayOffset),
-        stop.DepartureTime is { } time && stop.DepartureDayOffset is { } offset ? At(date, time, offset) : (DateTimeOffset?)null)).ToArray();
+        stop.DepartureTime is { } time && stop.DepartureDayOffset is { } offset ? At(date, time, offset) : null);
 
     private static TimeTablePosition? Position(DateTimeOffset at, TimedStop[] stops)
     {
@@ -194,7 +162,6 @@ public sealed class TimeTableCacheBuilder(AppDbContext db, HolidayCalendar holid
     private sealed record StopTemplate(short Sequence, string Station, TimeOnly ArrivalTime,
         short ArrivalDayOffset, TimeOnly? DepartureTime, byte? DepartureDayOffset);
     private sealed record TimedStop(short Sequence, string Station, DateTimeOffset ArrivalAt, DateTimeOffset? DepartureAt);
-    private sealed record StationTemplates(HashSet<string> BoardingRoutes, TripTemplate[] Trips);
 }
 
 public sealed record TimeTableCacheTrip(long Id, string RouteId, byte LineId, string DirectionStationId,

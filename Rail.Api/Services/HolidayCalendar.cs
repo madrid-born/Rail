@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Rail.Api.Models;
 using Rail.Api.Models.Metro;
 
@@ -12,7 +13,25 @@ public sealed class HolidayCalendar(HttpClient client, AppDbContext db, TimeProv
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(24);
 
-    public async Task<TimeTableServiceDay> GetDayAsync(DateOnly date, CancellationToken cancellationToken)
+    public async Task<TimeTableServiceDay> GetDayAsync(DateOnly date, CancellationToken cancellationToken) =>
+        DescribeDay(date, (await ReadHolidayAsync(date, cancellationToken)).IsHoliday);
+
+    internal async Task<TimeTableServiceDay> GetCachedDayAsync(DateOnly date, IMemoryCache cache,
+        CancellationToken cancellationToken)
+    {
+        var key = (typeof(CachedHoliday), date);
+        if (!cache.TryGetValue<CachedHoliday>(key, out var decision)
+            || clock.GetUtcNow() - decision.LastAccessed >= CacheLifetime)
+        {
+            var holiday = await ReadHolidayAsync(date, cancellationToken);
+            decision = new CachedHoliday(holiday.IsHoliday, holiday.LastAccessed);
+            cache.Set(key, decision, TimeSpan.FromMinutes(1));
+        }
+
+        return DescribeDay(date, decision.IsHoliday);
+    }
+
+    private async Task<Holiday> ReadHolidayAsync(DateOnly date, CancellationToken cancellationToken)
     {
         var holiday = await db.Holidays.AsTracking().SingleOrDefaultAsync(h => h.Date == date, cancellationToken);
         if (holiday is null || clock.GetUtcNow() - holiday.LastAccessed >= CacheLifetime)
@@ -41,9 +60,12 @@ public sealed class HolidayCalendar(HttpClient client, AppDbContext db, TimeProv
             }
         }
 
-        return new TimeTableServiceDay(date, date.DayOfWeek.ToString(), holiday.IsHoliday,
-            holiday.IsHoliday ? ServiceDayType.FridayOrHoliday : ServiceDayType.DefaultCodeFor(date));
+        return holiday;
     }
+
+    private static TimeTableServiceDay DescribeDay(DateOnly date, bool isHoliday) =>
+        new(date, date.DayOfWeek.ToString(), isHoliday,
+            isHoliday ? ServiceDayType.FridayOrHoliday : ServiceDayType.DefaultCodeFor(date));
 
     private async Task<bool> FetchHolidayAsync(DateOnly date, CancellationToken cancellationToken)
     {
@@ -62,6 +84,7 @@ public sealed class HolidayCalendar(HttpClient client, AppDbContext db, TimeProv
     }
 
     private sealed record HolidayResponse([property: JsonPropertyName("is_holiday")] bool? IsHoliday);
+    private readonly record struct CachedHoliday(bool IsHoliday, DateTimeOffset LastAccessed);
 }
 
 public sealed class HolidayCalendarException(string message, Exception innerException) : Exception(message, innerException);
