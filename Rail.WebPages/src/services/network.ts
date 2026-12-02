@@ -61,6 +61,27 @@ const loading = ref(false);
 const failed = ref(false);
 const staleWarning = ref(false);
 
+type MetroLineColor = Pick<MetroLine, 'id' | 'color'>;
+let lineColorRequest: Promise<MetroLineColor[]> | undefined;
+
+export function loadMetroLineColors() {
+  lineColorRequest ??= (async () => {
+    try {
+      const response = await fetch(`${apiBase}/api/network/lines`, {
+        signal: AbortSignal.timeout(10_000), headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error(`Line colors HTTP ${response.status}`);
+      const lines: MetroLineColor[] = await response.json();
+      if (!Array.isArray(lines)) throw new Error('Invalid line colors response');
+      return lines.map(({ id, color }) => ({ id, color }));
+    } catch (error) {
+      lineColorRequest = undefined;
+      throw error;
+    }
+  })();
+  return lineColorRequest;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 const isText = (value: unknown): value is string => typeof value === 'string';

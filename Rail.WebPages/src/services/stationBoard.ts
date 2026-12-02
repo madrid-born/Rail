@@ -43,9 +43,10 @@ export function stationDirections(route: MetroRoute, stations: Map<string, Stati
   });
 }
 export const tripKey = (trip: Pick<BoardTrip, 'id' | 'serviceDate'>) => `${trip.id}:${trip.serviceDate}`;
-export const timeLabel = (at: string) => new Intl.DateTimeFormat('fa-IR', {
+const tehranTime = new Intl.DateTimeFormat('fa-IR', {
   timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-}).format(new Date(at));
+});
+export const timeLabel = (at: string) => tehranTime.format(new Date(at));
 export function arrivalLabel(arrivalAt: string, at: string, departureAt: string | null = null) {
   if (Date.parse(arrivalAt) <= Date.parse(at) && (departureAt === null || Date.parse(departureAt) >= Date.parse(at))) return 'در ایستگاه';
   const minutes = Math.max(0, Math.ceil((Date.parse(arrivalAt) - Date.parse(at)) / 60_000));

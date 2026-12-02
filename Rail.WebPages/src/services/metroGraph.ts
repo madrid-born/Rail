@@ -1,5 +1,5 @@
 import type { FeatureCollection, LineString, Point } from 'geojson';
-import type { NetworkCacheData, Station } from './network';
+import type { MetroLine, NetworkCacheData, Station } from './network';
 
 export function hasStationCoordinates(station: Station) {
   return Number.isFinite(station.latitude) && Math.abs(station.latitude) <= 90
@@ -7,19 +7,22 @@ export function hasStationCoordinates(station: Station) {
     && (station.latitude !== 0 || station.longitude !== 0);
 }
 
-export function metroLineColors(lines: NetworkCacheData['lines']) {
+export function metroLineColors(lines: readonly Pick<MetroLine, 'id' | 'color'>[]) {
   return new Map(lines.map(line => [line.id,
     /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(line.color) ? line.color : '#00636a']));
 }
 
+export function stationLabelLineIds(station: Station) {
+  const active = station.lines.filter(line => line.isOperational);
+  return (active.length ? active : station.lines).map(line => line.lineId).sort((a, b) => a - b);
+}
+
 export function stationLabelStyle(station: Station, colors: ReadonlyMap<number, string>) {
-  const activeLines = station.lines.filter(line => line.isOperational);
-  const labelColors = [...new Set((activeLines.length ? activeLines : station.lines)
-    .slice().sort((a, b) => a.lineId - b.lineId)
-    .map(line => colors.get(line.lineId) ?? '#00636a'))];
+  const activeCount = station.lines.filter(line => line.isOperational).length;
+  const labelColors = [...new Set(stationLabelLineIds(station).map(id => colors.get(id) ?? '#00636a'))];
   if (!labelColors.length) labelColors.push('#00636a');
-  const labelDashed = activeLines.length === 0 && station.infrastructureStatus === 'under_construction';
-  return { labelColors, labelDashed, interchange: activeLines.length > 1 };
+  const labelDashed = activeCount === 0 && station.infrastructureStatus === 'under_construction';
+  return { labelColors, labelDashed, interchange: activeCount > 1 };
 }
 
 const isUnbuilt = (status?: string) => status === 'under_construction' || status === 'planned';

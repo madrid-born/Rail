@@ -35,6 +35,23 @@ test('short routes show only real stops and absent stations have no neighborhood
   assert.deepEqual(stationWindow(route(0), '0').stops, []);
 });
 
+test('the station window fills with visible stops and can anchor on a hidden station', async () => {
+  const { stationWindow } = await setup();
+  const visible = stop => !['2', '4', '6'].includes(stop.stationId);
+  assert.deepEqual(stationWindow(route(9), '4', visible).stops.map(stop => stop.stationId), ['1', '3', '5', '7', '8']);
+  assert.deepEqual(stationWindow(route(9), '0', visible).stops.map(stop => stop.stationId), ['0', '1', '3', '5', '7']);
+});
+
+test('train positions interpolate between visible rows across hidden stops', async () => {
+  const { stationWindowPosition } = await setup();
+  const visible = [1, 3, 6, 7];
+  assert.equal(stationWindowPosition(2, visible), 0.5);
+  assert.equal(stationWindowPosition(4.5, visible), 1.5);
+  assert.equal(stationWindowPosition(6, visible), 2);
+  assert.equal(stationWindowPosition(0, visible), undefined);
+  assert.equal(stationWindowPosition(8, visible), undefined);
+});
+
 test('first visits use the lowest line and preferences remain station-specific', async () => {
   const { preferredStationLine, saveStationLine, storage } = await setup();
   assert.equal(preferredStationLine('theatre', [4, 3]), 3);

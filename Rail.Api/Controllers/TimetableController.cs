@@ -58,6 +58,22 @@ public sealed class TimetableController(AppDbContext db, TimeProvider clock, Tim
     public Task<DayTypeInfo[]> DayTypes(CancellationToken cancellationToken) => db.ServiceDayTypes.AsNoTracking().Where(day => day.IsOperational)
         .OrderBy(d => d.Id).Select(d => new DayTypeInfo(d.Id, d.Code, d.Description)).ToArrayAsync(cancellationToken);
 
+    [HttpGet("routes/{routeId:int:min(1)}/today")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<RouteDailySchedule>> Today(int routeId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var schedule = await cacheBuilder.BuildRouteDayAsync(routeId,
+                DateOnly.FromDateTime(TehranTime.Now(clock)), cancellationToken);
+            return schedule is null ? NotFound() : schedule;
+        }
+        catch (HolidayCalendarException)
+        {
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Holiday calendar unavailable");
+        }
+    }
+
     [HttpGet("schedule-groups")]
     public Task<ScheduleGroupInfo[]> ScheduleGroups([FromQuery] byte? lineId, CancellationToken cancellationToken) =>
         db.ScheduleGroups.AsNoTracking().Where(g => lineId == null || g.Route.LineId == lineId)

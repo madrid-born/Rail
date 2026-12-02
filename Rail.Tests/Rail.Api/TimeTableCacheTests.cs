@@ -22,6 +22,54 @@ public class TimeTableCacheTests
 {
     private const string Weekday = ServiceDayType.SaturdayToWednesday;
 
+    [Fact]
+    public async Task RouteDayUsesRawDeparturesHolidayTypesAndFollowsTrainsAcrossGroups()
+    {
+        await using var app = new CacheApp();
+        app.Holidays.Reply = uri => Json(new { is_holiday = uri.EndsWith("/11") });
+        await app.Seed(db =>
+        {
+            db.RouteRecords.Add(new RouteRecord { Id = 1, LineId = 1 });
+            db.ServiceDayTypes.AddRange(
+                new ServiceDayType { Id = 1, Code = Weekday, Description = Weekday },
+                new ServiceDayType { Id = 2, Code = ServiceDayType.FridayOrHoliday, Description = "Holiday" });
+            db.Set<ServicePatternRecord>().AddRange(
+                new ServicePatternRecord { Id = 1, RouteId = 1, ToTerminalId = 3, DirectionStationId = 3 },
+                new ServicePatternRecord { Id = 2, RouteId = 1, ToTerminalId = 3, DirectionStationId = 3, IsExpress = true },
+                new ServicePatternRecord { Id = 3, RouteId = 2, ToTerminalId = 3, DirectionStationId = 3 });
+            foreach (short group in new short[] { 1, 2, 3 })
+            {
+                db.Set<ScheduleGroupStop>().AddRange(
+                    new ScheduleGroupStop { ScheduleGroupId = group, Sequence = 1, StationId = 1 },
+                    new ScheduleGroupStop { ScheduleGroupId = group, Sequence = 2, StationId = 3 });
+                db.Set<TimeDistance>().Add(new TimeDistance
+                    { ScheduleGroupId = group, DayTypeId = 2, FromStopSequence = 1, TravelSeconds = 120 });
+            }
+            db.Set<TimeDistance>().Add(new TimeDistance
+                { ScheduleGroupId = 1, DayTypeId = 1, FromStopSequence = 1, TravelSeconds = 150 });
+            db.Set<TravelTimeRule>().Add(new TravelTimeRule
+                { ScheduleGroupId = 1, DayTypeId = 2, FromStopSequence = 1, NextTripIsExpress = true, ExtraSeconds = 45 });
+            db.Set<TripDeparture>().AddRange(
+                new TripDeparture { Id = 1, ScheduleGroupId = 1, DayTypeId = 2, DepartureTime = new(8, 0) },
+                new TripDeparture { Id = 2, ScheduleGroupId = 2, DayTypeId = 2, DepartureTime = new(8, 5) },
+                new TripDeparture { Id = 3, ScheduleGroupId = 3, DayTypeId = 2, DepartureTime = new(8, 1) },
+                new TripDeparture { Id = 4, ScheduleGroupId = 1, DayTypeId = 1, DepartureTime = new(8, 0) },
+                new TripDeparture { Id = 5, ScheduleGroupId = 1, DayTypeId = 1, DepartureTime = new(0, 5), DepartureDayOffset = 1 },
+                new TripDeparture { Id = 6, ScheduleGroupId = 2, DayTypeId = 2, DepartureTime = new(0, 6), DepartureDayOffset = 1 });
+        });
+        using var client = app.Client();
+        var result = Assert.IsType<RouteDailySchedule>(
+            await client.GetFromJsonAsync<RouteDailySchedule>("/api/timetable/routes/1/today"));
+        Assert.Equal(new DateOnly(2026, 11, 11), result.Date);
+        Assert.Equal(new long[] { 5, 1, 2 }, result.Trips.Select(trip => trip.Id));
+        Assert.Equal(new DateOnly(2026, 11, 10), result.Trips[0].ServiceDate);
+        Assert.Equal(new DateTimeOffset(2026, 11, 11, 0, 5, 0, TimeSpan.FromHours(3.5)), result.Trips[0].DepartureAt);
+        Assert.True(result.Trips[1].NextIsExpress);
+        Assert.True(result.Trips[2].NextIsExpress);
+        Assert.Equal(45, Assert.Single(result.Patterns.Single(pattern =>
+            pattern.ScheduleGroupId == 1 && pattern.DayTypeId == 2).Legs).ExtraBeforeExpress);
+    }
+
     [Theory]
     [InlineData("2026-11-11", false, Weekday)]
     [InlineData("2026-11-12", false, ServiceDayType.Thursday)]
@@ -336,8 +384,10 @@ public class TimeTableCacheTests
         await app.Seed(db =>
         {
             AddTrip(db, 1);
+            db.MetroLines.Add(new MetroLine { Id = 2, NameFa = "خط ۲", NameEn = "Line 2", Color = "#224488" });
             db.MetroLines.Add(new MetroLine { Id = 4, NameFa = "خط ۴", NameEn = "Line 4", Color = "#ffff00" });
             db.StationLines.Add(new StationLine { StationId = "b", LineId = 4, IsOperational = true });
+            db.StationLines.Add(new StationLine { StationId = "c", LineId = 2, IsOperational = true });
             db.MetroRoutes.Add(new MetroRoute { Id = "other", LineId = 4 });
             db.RouteStops.Add(new RouteStop { RouteId = "other", StationId = "b", Sequence = 1, IsOperational = true });
             db.StationAmenities.Add(new StationAmenity { StationId = "b", HasElevator = true });
@@ -352,6 +402,7 @@ public class TimeTableCacheTests
         Assert.Single(page.Station.Amenities);
         Assert.Single(page.Station.Entrances);
         Assert.Equal(new byte[] { 1, 4 }, page.Lines.Select(line => line.Id));
+        Assert.Equal("#224488", page.LineColors[2]);
         Assert.Equal(2, page.Routes.Length);
         Assert.Equal(3, page.Stations.Length);
         Assert.Equal<byte?>(4, page.SelectedLineId);

@@ -1,4 +1,4 @@
-import type { MetroRoute, Station } from './network';
+import type { MetroRoute, RouteStop, Station } from './network';
 import { apiBase } from './api';
 
 export interface StationDetails extends Station {
@@ -31,12 +31,24 @@ export function saveStationLine(stationId: string, lineId: number) {
   try { localStorage.setItem(preferenceKey(stationId), String(lineId)); } catch { /* Use the session copy. */ }
 }
 
-export function stationWindow(route: MetroRoute, stationId: string) {
+export function stationWindow(route: MetroRoute, stationId: string, include?: (stop: RouteStop) => boolean) {
   const stops = [...route.stops].sort((a, b) => a.sequence - b.sequence);
-  const index = stops.findIndex(stop => stop.stationId === stationId);
-  if (index < 0) return { start: 0, stops: [] };
-  const start = Math.max(0, Math.min(index - 2, stops.length - 5));
-  return { start, stops: stops.slice(start, start + 5) };
+  const selected = stops.find(stop => stop.stationId === stationId);
+  if (!selected) return { start: 0, stops: [] };
+  const visible = include ? stops.filter(include) : stops;
+  const index = visible.findIndex(stop => stop.sequence >= selected.sequence);
+  const anchor = index >= 0 ? index : visible.length - 1;
+  const start = Math.max(0, Math.min(anchor - 2, visible.length - 5));
+  return { start, stops: visible.slice(start, start + 5) };
+}
+
+export function stationWindowPosition(routePosition: number, visibleIndices: readonly number[]) {
+  const end = visibleIndices.findIndex(index => index >= routePosition);
+  if (end < 0) return;
+  if (visibleIndices[end] === routePosition) return end;
+  if (end === 0) return;
+  const start = visibleIndices[end - 1]!;
+  return end - 1 + (routePosition - start) / (visibleIndices[end]! - start);
 }
 
 export async function fetchStationDetails(stationId: string, signal: AbortSignal): Promise<StationDetails> {

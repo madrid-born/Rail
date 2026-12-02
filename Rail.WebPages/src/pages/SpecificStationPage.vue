@@ -86,10 +86,13 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
       <section v-for="item in routes" :key="item.id" class="route-section">
         <h3 v-if="routes.length > 1">{{ item.branchCode ? 'مسیر انشعابی' : 'مسیر اصلی' }}</h3>
         <StationNeighborhood :route="item" :station-id="stationId" :stations="stations" :show-service="selectedLineOperational"
+          :lines="availableLines" :line-colors="page?.lineColors"
           :board="selectedLineOperational ? board : undefined" :pending="loading || !page || boardLoading" @select-train="selectTrain" />
       </section>
     </section>
-    <TrainJourney :trip="selectedTrain" :at="board?.requestedAt" :route="routes.find(item => item.id === selectedTrain?.routeId)" :station-id="stationId" :stations="stations" :stale="boardFailed" @close="selectedTrainKey = undefined" />
+    <TrainJourney :trip="selectedTrain" :at="board?.requestedAt" :route="routes.find(item => item.id === selectedTrain?.routeId)"
+      :station-id="stationId" :stations="stations" :lines="availableLines" :line-colors="page?.lineColors"
+      :stale="boardFailed" @close="selectedTrainKey = undefined" />
     <section class="card details" :class="info?.infrastructureStatus === 'operational' ? 'available' : 'unavailable'" aria-labelledby="details-title">
       <h2 id="details-title">دربارهٔ ایستگاه</h2>
       <dl>

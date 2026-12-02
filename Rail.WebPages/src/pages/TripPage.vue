@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import JourneyMap from '../components/JourneyMap.vue';
 import StreetLegDetails from '../components/StreetLegDetails.vue';
+import StationNameBadge from '../components/StationNameBadge.vue';
 import JalaliDatePicker from '../components/JalaliDatePicker.vue';
 import PersianTimePicker from '../components/PersianTimePicker.vue';
 import { checkNetworkCache, useNetworkCache } from '../services/network';
@@ -12,7 +13,7 @@ import { useEndpointPlace } from '../services/endpointPlace';
 import { searchStations, stationSearchWords } from '../services/stationSearch';
 import { journeyChoices, selectedJourney } from '../services/journeyChoices';
 import { tripDuration as duration } from '../services/tripDuration';
-import { itineraryRailStyle } from '../services/itineraryStyle';
+import { itineraryRailStyle, stationBorderStyle } from '../services/itineraryStyle';
 import { cachedTrip, cacheTrip, forgetTrip, rememberTripChoice } from '../services/tripCache';
 import { apiBase } from '../services/api';
 import { addStreetPaths, journeyGraph, intermediateStations, nearestStation, parseMapPoint } from '../services/journey';
@@ -123,7 +124,8 @@ const graph = computed(() => {
     return addStreetPaths(data, paths);
   } catch { return; }
 });
-const stationName = (id: string) => snapshot.value?.data.stations.find(station => station.id === id)?.nameFa ?? id;
+const stationById = (id: string) => snapshot.value?.data.stations.find(station => station.id === id);
+const stationName = (id: string) => stationById(id)?.nameFa ?? id;
 function stationBadgeStyle(id: string, legs: JourneyLeg[]) {
   return lineBadgeStyle([...new Set(legs.filter(leg => leg.fromStationId === id || leg.toStationId === id)
     .map(leg => leg.lineId))].sort((a, b) => a - b));
@@ -133,10 +135,7 @@ function lineBadgeStyle(lineIds: number[]) {
   const colors = [...new Set(lineIds.map(id => network?.lines.find(line => line.id === id)?.color)
     .map(color => color && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color) ? color : '#00636a'))];
   if (!colors.length) colors.push('#00636a');
-  const stops = colors.flatMap((color, index) => [
-    `${color} ${(index + .1) / colors.length * 100}%`, `${color} ${(index + .9) / colors.length * 100}%`,
-  ]);
-  return { '--station-border': `linear-gradient(90deg, ${stops.join(', ')})` };
+  return stationBorderStyle(colors);
 }
 const lineName = (id: number) => snapshot.value?.data.lines.find(line => line.id === id)?.nameFa ?? `خط ${id}`;
 function legRailStyle(index: number) {
@@ -391,7 +390,12 @@ onBeforeUnmount(() => {
         </li>
         <li v-for="(leg, index) in result.legs" :key="index" :style="legRailStyle(index)">
           <h3><RouterLink class="station-badge" :style="stationBadgeStyle(leg.fromStationId, result.legs)" :to="{ name: 'specific-station', params: { stationId: leg.fromStationId } }" @click.stop>{{ stationName(leg.fromStationId) }}</RouterLink></h3>
-          <p>{{ lineName(leg.lineId) }} - به سمت <RouterLink class="station-text-link" :to="{ name: 'specific-station', params: { stationId: leg.directionStationId } }">{{ stationName(leg.directionStationId) }}</RouterLink></p>
+          <p class="leg-direction">
+            {{ lineName(leg.lineId) }} - به سمت
+            <RouterLink class="station-text-link direction-station-link" :to="{ name: 'specific-station', params: { stationId: leg.directionStationId } }">
+              <StationNameBadge :name="stationName(leg.directionStationId)" :station="stationById(leg.directionStationId)" :line-id="leg.lineId" />
+            </RouterLink>
+          </p>
           <p v-if="index === 0">رسیدن به ایستگاه: {{ stationArrivalClock() }}</p>
           <p>ورود به ایستگاه: {{ waitClock(index) }}</p>
           <p>رسیدن قطار به سکو: {{ timeLabel(leg.boardingArrivalLocal ?? leg.departureLocal) }}</p>
@@ -439,6 +443,8 @@ onBeforeUnmount(() => {
 a.station-badge:hover { text-decoration: underline; }
 a.station-badge:focus-visible, .station-text-link:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
 .station-text-link { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.direction-station-link { --station-name-background: var(--surface); display: inline-block; max-width: 100%; text-decoration: none; }
+.leg-direction { margin-block-start: 4px; }
 .choice-duration { grid-column: 1; }
 .trip-choices .plan-toggle { grid-column: 2; grid-row: 2 / span 2; }
 .choice-heading-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 8px; min-width: 0; }

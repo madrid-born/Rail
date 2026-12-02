@@ -1,23 +1,43 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
-import type { MetroRoute, Station } from '../services/network';
+import { computed, nextTick, ref, useId, watch } from 'vue';
+import { RouterLink } from 'vue-router';
+import { useMapPreferences } from '../services/mapPreferences';
+import type { MetroLine, MetroRoute, Station } from '../services/network';
 import type { BoardTrip } from '../services/stationBoard';
 import { arrivalLabel, timeLabel, trainLocation } from '../services/stationBoard';
+import { tehranDate } from '../services/routeSchedule';
+import StationNameBadge from './StationNameBadge.vue';
 
-const props = defineProps<{ trip?: BoardTrip; at?: string; route?: MetroRoute; stationId: string; stations: Map<string, Station>; stale: boolean }>();
+const props = defineProps<{ trip?: BoardTrip; at?: string; route?: MetroRoute; stationId?: string;
+  stations: Map<string, Station>; lines?: MetroLine[]; lineColors?: Record<string, string>; stale?: boolean; finished?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
+const { preferences } = useMapPreferences();
 const dialog = ref<HTMLDialogElement>();
+const titleId = useId();
 const body = ref<HTMLElement>();
 const name = (id: string) => props.stations.get(id)?.nameFa ?? id;
 const segmentDeparture = computed(() => props.trip?.stops.find(stop => stop.stationId === props.trip?.position?.fromStation)?.departureAt);
 const segmentArrival = computed(() => props.trip?.stops.find(stop => stop.stationId === props.trip?.position?.toStation)?.arrivalAt);
 const rows = computed(() => {
-  if (!props.trip) return [];
+  const trip = props.trip;
+  if (!trip) return [];
   const stops = [...(props.route?.stops ?? [])].sort((a, b) => a.sequence - b.sequence);
-  const first = stops.findIndex(stop => stop.stationId === props.trip!.stops[0]?.stationId);
-  const last = stops.findIndex(stop => stop.stationId === props.trip!.stops[props.trip!.stops.length - 1]?.stationId);
+  const first = stops.findIndex(stop => stop.stationId === trip.stops[0]?.stationId);
+  const last = stops.findIndex(stop => stop.stationId === trip.stops.at(-1)?.stationId);
   if (last < first) stops.reverse();
-  return stops.map(stop => ({ ...stop, time: props.trip!.stops.find(time => time.stationId === stop.stationId) }));
+  const orderedRows = first < 0 || last < 0
+    ? trip.stops.map(time => ({ stationId: time.stationId, time }))
+    : stops.map(stop => ({ stationId: stop.stationId, time: trip.stops.find(time => time.stationId === stop.stationId) }));
+  if (preferences.value.showUnbuiltStations) return orderedRows;
+
+  const routeStatuses = new Map(stops.map(stop => [stop.stationId, stop.status]));
+  return orderedRows.filter(({ stationId }) => {
+    const status = routeStatuses.get(stationId);
+    if (status !== undefined && status !== 'operational') return false;
+    const station = props.stations.get(stationId);
+    return !station || (station.infrastructureStatus === 'operational'
+      && station.lines.some(line => line.lineId === trip.lineId && line.isOperational));
+  });
 });
 watch(() => props.trip, async (trip, previous) => {
   await nextTick();
@@ -43,14 +63,14 @@ const isPast = (at: string) => Date.parse(at) < Date.parse(props.at ?? '');
 </script>
 
 <template>
-  <dialog ref="dialog" class="journey" aria-labelledby="journey-title" @close="emit('close')" @click="event => { if (event.target === dialog) dialog?.close(); }">
+  <dialog ref="dialog" class="journey" :aria-labelledby="titleId" @close="emit('close')" @click="event => { if (event.target === dialog) dialog?.close(); }">
     <template v-if="trip && at">
       <header>
-        <h2 id="journey-title">قطار به سمت {{ name(trip.directionStationId) }}</h2>
+        <h2 :id="titleId">قطار به سمت {{ name(trip.directionStationId) }}</h2>
         <button type="button" class="text-button" autofocus @click="dialog?.close()">بستن</button>
       </header>
       <div ref="body" class="journey-body">
-      <p class="position"><strong>{{ trainLocation(trip, name) }}</strong></p>
+      <p class="position"><strong>{{ !trip.stops.length ? 'زمان توقف‌های این قطار در دسترس نیست' : finished ? 'این قطار به مقصد رسیده است' : trainLocation(trip, name) }}</strong></p>
       <p>موقعیت و زمان‌ها بر اساس برنامه حرکت؛ به‌روزرسانی {{ timeLabel(at) }}</p>
       <p v-if="stale" class="stale" role="status">به‌روزرسانی ممکن نشد؛ این اطلاعات مربوط به آخرین دریافت موفق است.</p>
       <p v-if="trip.position?.fromStation && trip.position.toStation" class="segment-times">
@@ -59,15 +79,20 @@ const isPast = (at: string) => Date.parse(at) < Date.parse(props.at ?? '');
       </p>
       <ol class="journey-stops">
         <li v-for="stop in rows" :key="stop.stationId" :data-station-id="stop.stationId" :class="{ selected: stationId === stop.stationId, current: trip.position?.station === stop.stationId, passed: stop.time && isPast(stop.time.departureAt ?? stop.time.arrivalAt) }">
-          <strong>{{ name(stop.stationId) }}</strong>
-          <small v-if="stationId === stop.stationId">ایستگاه انتخاب‌شده</small>
-          <template v-if="stop.time">
-            <span>ورود {{ timeLabel(stop.time.arrivalAt) }}<template v-if="stop.time.departureAt"> · خروج {{ timeLabel(stop.time.departureAt) }}</template></span>
-            <small v-if="isPast(stop.time.departureAt ?? stop.time.arrivalAt)">عبور کرده</small>
-            <small v-else>{{ arrivalLabel(stop.time.arrivalAt, at, stop.time.departureAt) }}</small>
-            <small v-if="stop.time.arrivalAt.slice(0, 10) !== at.slice(0, 10)">{{ new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', month: 'short', day: 'numeric' }).format(new Date(stop.time.arrivalAt)) }}</small>
-          </template>
-          <small v-else>این قطار در این ایستگاه توقف ندارد</small>
+          <RouterLink class="journey-stop-link"
+            :to="{ name: 'specific-station', params: { stationId: stop.stationId }, query: { lineId: trip.lineId } }"
+            @click.left.exact="dialog?.close()">
+            <StationNameBadge :name="name(stop.stationId)" :station="stations.get(stop.stationId)"
+              :line-id="trip.lineId" :lines="lines" :line-colors="lineColors" />
+            <small v-if="stationId === stop.stationId">ایستگاه انتخاب‌شده</small>
+            <template v-if="stop.time">
+              <span>ورود {{ timeLabel(stop.time.arrivalAt) }}<template v-if="stop.time.departureAt"> · خروج {{ timeLabel(stop.time.departureAt) }}</template></span>
+              <small v-if="isPast(stop.time.departureAt ?? stop.time.arrivalAt)">عبور کرده</small>
+              <small v-else>{{ arrivalLabel(stop.time.arrivalAt, at, stop.time.departureAt) }}</small>
+              <small v-if="tehranDate(stop.time.arrivalAt) !== tehranDate(at)">{{ new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', month: 'short', day: 'numeric' }).format(new Date(stop.time.arrivalAt)) }}</small>
+            </template>
+            <small v-else>این قطار در این ایستگاه توقف ندارد</small>
+          </RouterLink>
         </li>
       </ol>
       </div>
@@ -88,10 +113,11 @@ p { font-size: 12px; }
 .segment-times, .stale { margin-top: 10px; }
 .stale { border-inline-start: 3px solid #ca503d; padding-inline-start: 10px; }
 .journey-stops { list-style: none; padding: 0; margin: 20px 0 0; }
-.journey-stops li { display: grid; gap: 4px; border-inline-start: 3px solid var(--teal); padding: 12px 18px; margin-inline-start: 6px; position: relative; }
-.journey-stops li::before { content: ''; position: absolute; inset-inline-start: -7px; top: 20px; width: 11px; height: 11px; border-radius: 50%; background: var(--teal); }
+.journey-stops li { border-inline-start: 3px solid var(--teal); margin-inline-start: 6px; position: relative; }
+.journey-stops li::before { content: ''; position: absolute; inset-inline-start: -7px; top: 20px; width: 11px; height: 11px; border-radius: 50%; background: var(--teal); pointer-events: none; }
+.journey-stop-link { display: grid; gap: 4px; padding: 12px 18px; color: inherit; text-decoration: none; }
 .journey-stops span, .journey-stops small { font-size: 12px; color: var(--muted); }
-.journey-stops .current { background: var(--active); border-radius: 10px; }
+.journey-stops .current { --station-name-background: var(--active); background: var(--active); border-radius: 10px; }
 .journey-stops .selected { outline: 2px solid var(--teal); border-radius: 10px; opacity: 1; }
 .journey-stops .passed { opacity: .65; }
 </style>

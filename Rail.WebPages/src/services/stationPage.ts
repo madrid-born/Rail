@@ -17,6 +17,7 @@ export interface StationPageData {
   stations: Station[];
   board: StationBoard | null;
   boardUnavailable: boolean;
+  lineColors?: Record<string, string>;
 }
 
 interface PreviewNetwork { station?: Station; stations: Station[]; lines: MetroLine[]; routes: MetroRoute[] }

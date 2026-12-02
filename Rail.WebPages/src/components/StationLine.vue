@@ -26,6 +26,12 @@ const stationCount = computed(() => [...props.stations.values()]
   .filter(station => station.lines.some(line => line.lineId === props.line.id)).length);
 const linesById = computed(() => new Map(props.lines.map(line => [line.id, line])));
 const occupancy = computed(() => new Map(routes.value.map(route => [route.id, stationOccupancy(route, props.trips)])));
+const workingRoutes = computed(() => new Set(
+  !props.line.infrastructureStatus || props.line.infrastructureStatus === 'operational'
+    ? routes.value.filter(route => new Set(route.stops.filter(stop => !status(stop)).map(stop => stop.stationId)).size >= 2)
+      .map(route => route.id)
+    : [],
+));
 
 function connections(stop: RouteStop) {
   return (props.stations.get(stop.stationId)?.lines ?? [])
@@ -50,7 +56,7 @@ function status(stop: RouteStop) {
 
 <template>
   <details class="line-card" :open="open" :style="{ '--line-color': lineColor }"
-    @toggle="emit('toggle', ($event.target as HTMLDetailsElement).open)">
+    @toggle.self="emit('toggle', ($event.target as HTMLDetailsElement).open)">
     <summary>
       <span class="line-swatch" aria-hidden="true"></span>
       <span class="line-title">
@@ -66,8 +72,12 @@ function status(stop: RouteStop) {
       <p v-if="routes.length === 0" class="line-message">هنوز مسیری برای این خط ثبت نشده است.</p>
       <section v-for="route in routes" :key="route.id" class="route-section" :aria-label="route.branchCode ? 'مسیر انشعابی' : 'مسیر اصلی'">
         <header class="route-heading">
-          <h2>{{ route.branchCode ? 'مسیر انشعابی' : 'مسیر اصلی' }}</h2>
-          <p v-if="route.stops.length">از {{ route.stops[0]?.nameFa }} تا {{ route.stops[route.stops.length - 1]?.nameFa }}</p>
+          <div>
+            <h2>{{ route.branchCode ? 'مسیر انشعابی' : 'مسیر اصلی' }}</h2>
+            <p v-if="route.stops.length">از {{ route.stops[0]?.nameFa }} تا {{ route.stops.at(-1)?.nameFa }}</p>
+          </div>
+          <RouterLink v-if="workingRoutes.has(route.id)" class="today-button"
+            :to="{ name: 'route-today-trains', params: { routeId: route.id } }">قطارهای امروز</RouterLink>
         </header>
         <p v-if="!route.stops.length" class="line-message">هنوز ایستگاهی برای این مسیر ثبت نشده است.</p>
         <RouteTrainTracks v-else :route="route" :trips="trips" :stations="stations">
@@ -110,9 +120,11 @@ summary:focus-visible { outline-offset: -5px; border-radius: 22px; }
 details[open] .chevron { transform: rotate(180deg); }
 .line-content { border-top: 1px solid var(--border); }
 .line-message { padding: 20px 24px; }
-.route-heading { padding: 20px 24px 8px; }
+.route-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; padding: 20px 24px 8px; }
 .route-heading h2 { font-size: 14px; margin: 0; }
 .route-heading p { font-size: 12px; margin-top: 4px; }
+.today-button { display: inline-flex; align-items: center; min-height: 44px; margin-inline-start: auto; padding: 6px 16px; border: 2px solid var(--line-color); border-radius: 12px; background: transparent; color: var(--ink); font-weight: 600; text-decoration: none; }
+.today-button:hover { background: var(--active); }
 .route-section + .route-section { border-top: 1px solid var(--border); }
 .station-list { list-style: none; padding: 8px 24px 24px; margin: 0; }
 .station-row { display: flex; gap: 16px; min-height: 64px; position: relative; align-items: flex-start; padding-block: 12px; }

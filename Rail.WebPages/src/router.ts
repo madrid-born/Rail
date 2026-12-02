@@ -31,6 +31,8 @@ export const router = createRouter({
     { path: '/', redirect: '/map' },
     { path: '/trip/new', name: 'new-trip', component: TripPage, meta: { title: 'سفر جدید' } },
     { path: '/stations/:stationId', name: 'specific-station', component: SpecificStationPage, meta: { title: 'جزئیات ایستگاه', backFallback: 'stations' } },
+    { path: '/stations/routes/:routeId/today', name: 'route-today-trains', props: true,
+      component: () => import('./pages/RouteTodayTrainsPage.vue'), meta: { title: 'قطارهای امروز', backFallback: 'stations' } },
     { path: '/login', name: 'login', component: AuthPage, meta: { title: 'ورود', backFallback: 'settings' } },
     { path: '/register', name: 'register', component: AuthPage, meta: { title: 'ساخت حساب', backFallback: 'settings' } },
     { path: '/recover', name: 'recover', component: AuthPage, meta: { title: 'بازیابی رمز عبور', backFallback: 'settings' } },

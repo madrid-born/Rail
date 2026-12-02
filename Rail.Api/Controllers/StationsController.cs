@@ -27,8 +27,6 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
             var station = (await Get(stationId, cancellationToken)).Value;
             if (station is null) return null;
             var lineIds = station.Lines.Select(line => line.LineId).ToArray();
-            var lines = await db.MetroLines.AsNoTracking().Where(line => lineIds.Contains(line.Id))
-                .OrderBy(line => line.Id).Select(LineInfo.Projection).ToArrayAsync(cancellationToken);
             var routes = await db.MetroRoutes.AsNoTracking().Where(route => lineIds.Contains(route.LineId)
                     && route.Stops.Any(stop => stop.StationId == stationId))
                 .Select(RouteDetails.Projection).ToArrayAsync(cancellationToken);
@@ -37,7 +35,11 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
                 .Select(item => new CachedStation(item.Id, item.NameFa, item.NameEn, item.Latitude, item.Longitude, (item.IsOperational ? "operational" : "planned"),
                     item.Lines.Select(line => new StationLineInfo(line.LineId, line.IsOperational)).ToArray()))
                 .ToArrayAsync(cancellationToken);
-            return new StationPageContext(station, lines, routes, stations);
+            var relatedLineIds = lineIds.Concat(stations.SelectMany(item => item.Lines.Select(line => line.LineId))).Distinct().ToArray();
+            var relatedLines = await db.MetroLines.AsNoTracking().Where(line => relatedLineIds.Contains(line.Id))
+                .OrderBy(line => line.Id).Select(LineInfo.Projection).ToArrayAsync(cancellationToken);
+            return new StationPageContext(station, relatedLines.Where(line => lineIds.Contains(line.Id)).ToArray(), routes, stations,
+                relatedLines.ToDictionary(line => line.Id, line => line.Color));
         });
         if (context is null) { cache.Remove(key); return NotFound(); }
         var selectedLine = lineId is { } requested && context.Station.Lines.Any(line => line.LineId == requested)
@@ -49,7 +51,8 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
             try { board = await timetable.BuildStationAsync(stationId, selected, TehranTime.Convert(clock.GetUtcNow()), cancellationToken); }
             catch (HolidayCalendarException) { boardUnavailable = true; }
         }
-        return new StationPageData(context.Station, selectedLine, context.Lines, context.Routes, context.Stations, board, boardUnavailable);
+        return new StationPageData(context.Station, selectedLine, context.Lines, context.Routes, context.Stations, board, boardUnavailable,
+            context.LineColors);
     }
 
     [HttpGet]
@@ -186,7 +189,8 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
         db.Stations.AsNoTracking().Where(s => (!operationalOnly || s.IsOperational)
             && (lineId == null || s.Lines.Any(l => l.LineId == lineId && (!operationalOnly || l.IsOperational))));
 
-    private sealed record StationPageContext(StationDetails Station, LineInfo[] Lines, RouteDetails[] Routes, CachedStation[] Stations);
+    private sealed record StationPageContext(StationDetails Station, LineInfo[] Lines, RouteDetails[] Routes, CachedStation[] Stations,
+        Dictionary<byte, string> LineColors);
 
     private static string NormalizeSearch(string value) => value.Trim().Normalize(NormalizationForm.FormC)
         .Replace('ي', 'ی').Replace('ى', 'ی').Replace('ك', 'ک').Replace("\u200c", "");
@@ -220,7 +224,7 @@ public sealed record EntranceInfo(string Code, decimal? Latitude, decimal? Longi
 public sealed record StationDetails(string Id, string NameFa, string NameEn, decimal Latitude, decimal Longitude,
     string InfrastructureStatus, StationLineInfo[] Lines, AmenityInfo[] Amenities, EntranceInfo[] Entrances);
 public sealed record StationPageData(StationDetails Station, byte? SelectedLineId, LineInfo[] Lines,
-    RouteDetails[] Routes, CachedStation[] Stations, StationTrainBoard? Board, bool BoardUnavailable);
+    RouteDetails[] Routes, CachedStation[] Stations, StationTrainBoard? Board, bool BoardUnavailable, Dictionary<byte, string> LineColors);
 public sealed record DepartureBoard(string StationId, DateOnly ServiceDate, string DayTypeCode, DepartureInfo[] Departures);
 public sealed record DepartureInfo(long TripId, string RouteId, byte LineId, string DirectionStationId,
     string DirectionNameFa, string DirectionNameEn, string DestinationStationId, bool IsExpress, TimeOnly DepartureTime,
