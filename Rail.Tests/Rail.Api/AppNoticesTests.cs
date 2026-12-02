@@ -38,9 +38,14 @@ public class AppNoticesTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsJsonAsync(path, request)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await dashboard.PostAsJsonAsync(path, request)).StatusCode);
-        Assert.False((await admin.GetFromJsonAsync<PushStatus>(path + "/status"))!.Configured);
+        var status = (await admin.GetFromJsonAsync<PushStatus>(path + "/status"))!;
+        Assert.False(status.Configured);
+        Assert.True(status.SupportsIos);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path, request with { Title = " " })).StatusCode);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PostAsJsonAsync(path, request)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path, new { request.Title, request.Message, Platform = "Windows" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path, request with { Platform = (PushPlatform)99 })).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PostAsJsonAsync(path, new { request.Title, request.Message })).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PostAsJsonAsync(path, request with { Platform = PushPlatform.Ios })).StatusCode);
     }
 
     [Fact]

@@ -1,12 +1,15 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Google.Apis.Auth.OAuth2;
 
 namespace Rail.Api.Services;
 
+[JsonConverter(typeof(JsonStringEnumConverter<PushPlatform>))]
+public enum PushPlatform { Android, Ios }
+
 public sealed class FcmPushSender(IConfiguration configuration, IHttpClientFactory clients) : IDisposable
 {
-    private const string Topic = "rail-announcements-android";
     private readonly SemaphoreSlim credentialLock = new(1, 1);
     private GoogleCredential? credential;
 
@@ -15,7 +18,7 @@ public sealed class FcmPushSender(IConfiguration configuration, IHttpClientFacto
 
     public bool Configured => !string.IsNullOrWhiteSpace(ProjectId) && File.Exists(CredentialsPath);
 
-    public async Task<string> SendAsync(string title, string message, CancellationToken cancellationToken)
+    public async Task<string> SendAsync(string title, string message, PushPlatform platform, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -26,15 +29,35 @@ public sealed class FcmPushSender(IConfiguration configuration, IHttpClientFacto
         var project = Uri.EscapeDataString(ProjectId!);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://fcm.googleapis.com/v1/projects/{project}/messages:send");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Content = JsonContent.Create(new
+        request.Content = platform switch
         {
-            message = new
+            PushPlatform.Android => JsonContent.Create(new
             {
-                topic = Topic,
-                data = new { title, message },
-                android = new { priority = "high" }
-            }
-        });
+                message = new
+                {
+                    topic = "rail-announcements-android",
+                    data = new { title, message },
+                    android = new { priority = "high" }
+                }
+            }),
+            PushPlatform.Ios => JsonContent.Create(new
+            {
+                message = new
+                {
+                    topic = "rail-announcements-ios",
+                    apns = new
+                    {
+                        headers = new Dictionary<string, string>
+                        {
+                            ["apns-push-type"] = "alert",
+                            ["apns-priority"] = "10"
+                        },
+                        payload = new { aps = new { alert = new { title, body = message }, sound = "default" } }
+                    }
+                }
+            }),
+            _ => throw new ArgumentOutOfRangeException(nameof(platform))
+        };
         // The provider may already have accepted a send when a connection drops. Do not replay it.
         using var response = await client.SendAsync(request, signal);
         response.EnsureSuccessStatusCode();

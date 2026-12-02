@@ -77,6 +77,22 @@
         <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     </PropertyGroup>
 
+    <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+        <RailIosGoogleServicesPlist Condition="'$(RailIosGoogleServicesPlist)' == ''">$(MSBuildProjectDirectory)/Platforms/iOS/GoogleService-Info.plist</RailIosGoogleServicesPlist>
+        <RailIosApsEnvironment Condition="'$(RailIosApsEnvironment)' == '' And '$(Configuration)' == 'Release'">production</RailIosApsEnvironment>
+        <RailIosApsEnvironment Condition="'$(RailIosApsEnvironment)' == ''">development</RailIosApsEnvironment>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(RailIosGoogleServicesPlist)' != '' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' And Exists('$(RailIosGoogleServicesPlist)')">
+        <DefineConstants>$(DefineConstants);RAIL_IOS_PUSH</DefineConstants>
+        <CodesignEntitlements Condition="'$(CodesignEntitlements)' == ''">Platforms/iOS/Entitlements.$(RailIosApsEnvironment).plist</CodesignEntitlements>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(RailIosGoogleServicesPlist)' != '' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' And Exists('$(RailIosGoogleServicesPlist)')">
+        <PackageReference Include="AdamE.Firebase.iOS.CloudMessaging" Version="12.19.3" />
+        <BundleResource Include="$(RailIosGoogleServicesPlist)" LogicalName="GoogleService-Info.plist" />
+    </ItemGroup>
+
     <ItemGroup>
         <!-- App Icon -->
         <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#00636A" BaseSize="1024,1024"/>

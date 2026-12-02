@@ -5,6 +5,8 @@ import { AuthError } from '../services/auth';
 
 const controller = new AbortController();
 const configured = ref<boolean>();
+const supportsIos = ref(false);
+const platform = ref<'Android' | 'Ios'>('Android');
 const checking = ref(false);
 const title = ref('');
 const message = ref('');
@@ -20,10 +22,13 @@ async function checkStatus() {
   if (checking.value) return;
   checking.value = true;
   configured.value = undefined;
+  supportsIos.value = false;
+  platform.value = 'Android';
   error.value = '';
   try {
-    const status = await adminRequest<{ configured: boolean }>(`${pushPath}/status`, controller.signal);
+    const status = await adminRequest<{ configured: boolean; supportsIos?: boolean }>(`${pushPath}/status`, controller.signal);
     configured.value = status.configured === true;
+    supportsIos.value = status.supportsIos === true;
   } catch (cause) {
     error.value = cause instanceof AuthError && cause.status === 404
       ? 'نسخهٔ در حال اجرای API از ارسال اعلان پشتیبانی نمی‌کند. API را به‌روزرسانی کنید و دوباره بررسی کنید.'
@@ -47,6 +52,7 @@ async function send() {
   try {
     await adminRequest(`${pushPath}`, controller.signal, 'POST', {
       title: title.value.trim(), message: message.value.trim(),
+      platform: platform.value,
     });
     sent.value = true;
     title.value = '';
@@ -70,11 +76,17 @@ async function send() {
     <button v-if="configured !== true && !checking" type="button" class="text-button" @click="checkStatus">بررسی دوبارهٔ وضعیت ارسال</button>
     <form class="admin-stack" @submit.prevent="review">
       <fieldset class="admin-stack push-fields" :disabled="configured !== true || confirming || sending">
+        <label v-if="supportsIos">دستگاه‌های مقصد
+          <select v-model="platform">
+            <option value="Android">اندروید</option>
+            <option value="Ios">آیفون</option>
+          </select>
+        </label>
         <label>عنوان اعلان<input v-model="title" required maxlength="80" dir="auto"></label>
         <label>متن اعلان<textarea v-model="message" required maxlength="240" rows="3" dir="auto" /></label>
       </fieldset>
       <div v-if="confirming" class="admin-callout admin-stack">
-        <p>این اعلان در دستگاه‌های اندرویدی که به ریل اجازهٔ نمایش اعلان داده‌اند نمایش داده می‌شود.</p>
+        <p>این اعلان برای {{ platform === 'Ios' ? 'آیفون‌هایی' : 'دستگاه‌های اندرویدی‌ای' }} ارسال می‌شود که به ریل اجازهٔ نمایش اعلان داده‌اند.</p>
         <div class="admin-actions">
           <button type="button" class="button" :disabled="sending" @click="send">{{ sending ? 'در حال ارسال…' : 'تأیید ارسال' }}</button>
           <button type="button" class="text-button" :disabled="sending" @click="confirming = false">انصراف</button>

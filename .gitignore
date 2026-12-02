@@ -12,6 +12,7 @@ riderModule.iml
 /infrastructure/graphhopper/graphhopper.jar
 /Rail.Api/appsettings.Development.json
 /Rail.Maui/google-services.json
+/Rail.Maui/Platforms/iOS/GoogleService-Info.plist
 rail-515610-6463b44d02d9.json
 /infrastructure/graphhopper/logs/
 /.idea
