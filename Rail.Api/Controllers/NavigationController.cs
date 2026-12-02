@@ -45,21 +45,24 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         var start = arriveBy ? requested.AddHours(-24) : requested;
         var end = arriveBy ? requested : requested.AddHours(24);
         var serviceDays = new Dictionary<DateOnly, string>();
-        if (accessMode != "walk" || exitMode != "walk")
+        try
         {
-            var first = DateOnly.FromDateTime(start).AddDays(-1);
-            var last = DateOnly.FromDateTime(end).AddDays(1);
-            try
+            var requestedDate = DateOnly.FromDateTime(requested);
+            if (holidays is not null)
+                serviceDays[requestedDate] = (await holidays.GetDayAsync(requestedDate, cancellationToken)).DayTypeCode;
+
+            if (holidays is not null && (accessMode != "walk" || exitMode != "walk"))
             {
+                var first = DateOnly.FromDateTime(start).AddDays(-1);
+                var last = DateOnly.FromDateTime(end).AddDays(1);
                 for (var day = first; day <= last; day = day.AddDays(1))
-                    serviceDays[day] = holidays is null ? ServiceDayType.DefaultCodeFor(day)
-                        : (await holidays.GetDayAsync(day, cancellationToken)).DayTypeCode;
+                    if (day != requestedDate)
+                        serviceDays[day] = (await holidays.GetDayAsync(day, cancellationToken)).DayTypeCode;
             }
-            catch (HolidayCalendarException)
-            {
-                return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                    new ProblemDetails { Detail = "The holiday calendar could not verify the traffic day type. Try again later." });
-            }
+        }
+        catch (HolidayCalendarException)
+        {
+            return HolidayCalendarUnavailable();
         }
         var traffic = new TrafficEstimate(day => serviceDays.GetValueOrDefault(day) ?? ServiceDayType.DefaultCodeFor(day));
         var stations = await db.Stations.AsNoTracking().Where(station => station.IsOperational
@@ -141,12 +144,20 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         var directPath = streetRouting is null ? null : await streetRouting.RouteAsync(fromLatitude.Value, fromLongitude.Value,
             toLatitude.Value, toLongitude.Value, "walk", cancellationToken);
         if (directPath is not null) { directSeconds = directPath.Seconds; directMeters = directPath.DistanceMeters; }
-        var routes = origins.Length == 0 || destinations.Length == 0 ? [] : await planner.FindAlternativesAsync(
-            origins.ToDictionary(item => item.StationId, item => item.Seconds),
-            destinations.ToDictionary(item => item.StationId, item => item.Seconds), start, end, transferMinutes, cancellationToken,
-            arriveBy, true, now, viaStationIds,
-            accessDuration: (station, at, backwards) => Duration(station, at, backwards, false),
-            exitDuration: (station, at, backwards) => Duration(station, at, backwards, true), serviceDays: serviceDays);
+        JourneyLeg[][] routes;
+        try
+        {
+            routes = origins.Length == 0 || destinations.Length == 0 ? [] : await planner.FindAlternativesAsync(
+                origins.ToDictionary(item => item.StationId, item => item.Seconds),
+                destinations.ToDictionary(item => item.StationId, item => item.Seconds), start, end, transferMinutes, cancellationToken,
+                arriveBy, true, now, viaStationIds,
+                accessDuration: (station, at, backwards) => Duration(station, at, backwards, false),
+                exitDuration: (station, at, backwards) => Duration(station, at, backwards, true), serviceDays: serviceDays);
+        }
+        catch (HolidayCalendarException)
+        {
+            return HolidayCalendarUnavailable();
+        }
         var options = new List<JourneyOption>();
         foreach (var legs in routes)
         {
@@ -205,11 +216,21 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
             return BadRequest(new ProblemDetails { Detail = "The search window exceeds the supported date range." });
 
         var searchEnd = departure.AddHours(searchHours);
-        var legs = origin.IsOperational && destination.IsOperational
-            ? await planner.FindAsync(origin.Id, destination.Id, departure, searchEnd, fallbackTransferMinutes, cancellationToken)
-            : null;
-        return new JourneySearchResult(origin.Id, destination.Id, departure, searchEnd, "Asia/Tehran", legs);
+        try
+        {
+            var legs = origin.IsOperational && destination.IsOperational
+                ? await planner.FindAsync(origin.Id, destination.Id, departure, searchEnd, fallbackTransferMinutes, cancellationToken)
+                : null;
+            return new JourneySearchResult(origin.Id, destination.Id, departure, searchEnd, "Asia/Tehran", legs);
+        }
+        catch (HolidayCalendarException)
+        {
+            return HolidayCalendarUnavailable();
+        }
     }
+
+    private ObjectResult HolidayCalendarUnavailable() => StatusCode(StatusCodes.Status503ServiceUnavailable,
+        new ProblemDetails { Detail = "The holiday calendar could not verify the service day type. Try again later." });
 
     // TODO : For routing around disruptions, ingest structured suspensions and cancellations with time windows
     // and affected routes, track segments or trips. Define operator precedence over the published timetable,

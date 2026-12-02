@@ -4,7 +4,7 @@ using Rail.Api.Models.Metro;
 
 namespace Rail.Api.Services;
 
-public sealed class JourneyPlanner(AppDbContext db)
+public sealed class JourneyPlanner(AppDbContext db, HolidayCalendar? holidays = null)
 {
     public async Task<JourneyLeg[]?> FindAsync(string origin, string destination, DateTime start, DateTime end,
         int fallbackTransferMinutes, CancellationToken cancellationToken)
@@ -32,9 +32,16 @@ public sealed class JourneyPlanner(AppDbContext db)
         var startDate = DateOnly.FromDateTime(start);
         var firstDate = startDate.AddDays(-Math.Min(maxOffset, startDate.DayNumber));
         var lastDate = DateOnly.FromDateTime(end);
-        var datesByType = Enumerable.Range(firstDate.DayNumber, lastDate.DayNumber - firstDate.DayNumber + 1)
-            .Select(DateOnly.FromDayNumber)
-            .ToLookup(date => serviceDays?.GetValueOrDefault(date) ?? ServiceDayType.DefaultCodeFor(date));
+        var serviceDates = new List<(DateOnly Date, string DayType)>();
+        for (var dayNumber = firstDate.DayNumber; dayNumber <= lastDate.DayNumber; dayNumber++)
+        {
+            var date = DateOnly.FromDayNumber(dayNumber);
+            var dayType = serviceDays?.GetValueOrDefault(date) ?? (holidays is null
+                ? ServiceDayType.DefaultCodeFor(date)
+                : (await holidays.GetDayAsync(date, cancellationToken)).DayTypeCode);
+            serviceDates.Add((date, dayType));
+        }
+        var datesByType = serviceDates.ToLookup(day => day.DayType, day => day.Date);
         var dayTypes = datesByType.Select(group => group.Key).ToArray();
 
         var stops = await db.ScheduledStopTimes.AsNoTracking()

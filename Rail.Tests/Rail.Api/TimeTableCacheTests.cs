@@ -187,6 +187,90 @@ public class TimeTableCacheTests
         Assert.Single(app.Holidays.Calls);
     }
 
+    [Fact]
+    public async Task HolidayCacheUsesTheStoredDecisionUntilExactly24HoursAfterRefresh()
+    {
+        await using var app = new CacheApp();
+        using var client = app.Client();
+        const string url = "/api/service-calendar?date=2026-11-11";
+        var date = new DateOnly(2026, 11, 11);
+        var refreshedAt = app.Clock.Now;
+
+        var first = await client.GetFromJsonAsync<CalendarDayInfo>(url);
+        Assert.False(first!.IsOfficialHoliday);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stored = await db.Holidays.AsNoTracking().SingleAsync();
+        Assert.Equal(date, stored.Date);
+        Assert.Equal(refreshedAt, stored.LastAccessed);
+        Assert.False(stored.IsHoliday);
+
+        app.Holidays.Reply = _ => Json(new { is_holiday = true });
+        app.Clock.Now = refreshedAt.AddHours(24).AddSeconds(-1);
+        var cached = await client.GetFromJsonAsync<CalendarDayInfo>(url);
+        Assert.False(cached!.IsOfficialHoliday);
+        Assert.Single(app.Holidays.Calls);
+
+        app.Clock.Now = refreshedAt.AddHours(24);
+        var refreshed = await client.GetFromJsonAsync<CalendarDayInfo>(url);
+        Assert.True(refreshed!.IsOfficialHoliday);
+        Assert.Equal(2, app.Holidays.Calls.Count);
+        var updated = await db.Holidays.AsNoTracking().SingleAsync();
+        Assert.Equal(stored.Id, updated.Id);
+        Assert.Equal(app.Clock.Now, updated.LastAccessed);
+        Assert.True(updated.IsHoliday);
+    }
+
+    [Fact]
+    public async Task FutureWalkingNavigationPopulatesAndRefreshesTheSelectedDate()
+    {
+        await using var app = new CacheApp();
+        using var client = app.Client();
+        const string url = "/api/navigation/walking-journeys?fromLatitude=35.68&fromLongitude=51.4"
+            + "&toLatitude=35.68&toLongitude=51.4&dateTime=2026-12-02T10:00:00";
+        var date = new DateOnly(2026, 12, 2);
+
+        Assert.NotNull(await client.GetFromJsonAsync<WalkingJourneyResult>(url));
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stored = await db.Holidays.AsNoTracking().SingleAsync();
+        Assert.Equal(date, stored.Date);
+        Assert.False(stored.IsHoliday);
+        Assert.Equal("https://holidayapi.ir/gregorian/2026/12/2", Assert.Single(app.Holidays.Calls));
+
+        await client.GetFromJsonAsync<WalkingJourneyResult>(url);
+        Assert.Single(app.Holidays.Calls);
+
+        app.Clock.Now = stored.LastAccessed.AddHours(24);
+        app.Holidays.Reply = _ => Json(new { is_holiday = true });
+        await client.GetFromJsonAsync<WalkingJourneyResult>(url);
+
+        var updated = await db.Holidays.AsNoTracking().SingleAsync();
+        Assert.Equal(stored.Id, updated.Id);
+        Assert.Equal(app.Clock.Now, updated.LastAccessed);
+        Assert.True(updated.IsHoliday);
+        Assert.Equal(2, app.Holidays.Calls.Count);
+    }
+
+    [Fact]
+    public async Task StationNavigationUsesTheHolidayTimetableForTheSelectedDate()
+    {
+        await using var app = new CacheApp();
+        app.Holidays.Reply = _ => Json(new { is_holiday = true });
+        await app.Seed(db =>
+        {
+            AddTrip(db, 1);
+            AddTrip(db, 2, ServiceDayType.FridayOrHoliday);
+        });
+        using var client = app.Client();
+
+        var result = await client.GetFromJsonAsync<JourneySearchResult>(
+            "/api/navigation/journeys?fromStationId=a&toStationId=c&date=2026-12-02&after=09:50");
+        Assert.Equal(2, Assert.Single(result!.Legs!).TripId);
+    }
+
     [Theory]
     [InlineData("16:39:00", null, null, null)]
     [InlineData("16:42:00", "b", null, null)]

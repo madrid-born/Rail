@@ -1,5 +1,4 @@
--- Schema-only baseline from Rail5 through RemoveMetroSlugs.
--- Creates database objects without application rows or EF migration history.
+-- Schema and views for the EF Core baseline. EF owns the transaction and migration history.
 SET XACT_ABORT ON;
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
@@ -9,12 +8,6 @@ SET ARITHABORT ON;
 SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 
-IF DB_NAME() <> N'Rail_Live' THROW 51150, 'This schema baseline targets Rail_Live only.', 1;
-IF EXISTS (SELECT 1 FROM sys.tables WHERE is_ms_shipped = 0)
-    OR EXISTS (SELECT 1 FROM sys.views WHERE is_ms_shipped = 0)
-    THROW 51151, 'The Rail_Live schema baseline requires empty tables and views catalogues.', 1;
-
-BEGIN TRANSACTION;
 GO
 
 IF SCHEMA_ID(N'Identity') IS NULL EXEC(N'CREATE SCHEMA [Identity]');
@@ -289,6 +282,16 @@ CREATE TABLE [Metro].[Trips] (
     [DepartureDayOffset] tinyint NOT NULL,
     [DayTypeId] int NOT NULL
 );
+GO
+
+CREATE TABLE [app].[Holidays] (
+    [Id] int IDENTITY(1,1) NOT NULL,
+    [Date] date NOT NULL,
+    [LastAccessed] datetimeoffset(7) NOT NULL,
+    [IsHoliday] bit NOT NULL,
+    CONSTRAINT [PK_Holidays] PRIMARY KEY ([Id])
+);
+CREATE UNIQUE INDEX [IX_Holidays_Date] ON [app].[Holidays] ([Date]);
 GO
 
 CREATE TABLE [app].[MetroFavoriteStations] (
@@ -950,7 +953,4 @@ JOIN Metro.ScheduleGroups g ON g.Id = t.ScheduleGroupId
 JOIN Metro.ServiceDayTypes dt ON dt.Id = t.DayTypeId
 JOIN Metro.ScheduleGroupOrigins origins ON origins.ScheduleGroupId = g.Id
 JOIN Metro.TimetableSeconds s ON s.TripId = t.Id AND s.StopNumber = s.StopCount;
-GO
-
-COMMIT TRANSACTION;
 GO

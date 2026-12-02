@@ -10,9 +10,11 @@ For query strings, encode a literal plus sign as `%2B`, for example
 
 ## Service day
 
-The endpoint checks `https://holidayapi.ir/gregorian/{year}/{month}/{day}` for the
-Tehran Gregorian date. The provider's top-level `is_holiday` boolean takes
-priority; event descriptions are not used for classification.
+The endpoint checks `app.Holidays` for the Tehran Gregorian date. When the row
+is missing or its `LastAccessed` is at least 24 hours old, the API fetches the
+provider's top-level `is_holiday` flag from
+`https://holidayapi.ir/gregorian/{year}/{month}/{day}` and saves it with the UTC
+time of the successful refresh. Cache hits leave that timestamp intact.
 
 | Holiday flag / weekday | Timetable code |
 | --- | --- |
@@ -21,11 +23,8 @@ priority; event descriptions are not used for classification.
 | Non-holiday Thursday | `thursday` |
 | Other non-holiday weekdays | `saturday_wednesday` |
 
-This method uses that classification directly; existing stored service-calendar
-overrides and other timetable/departure endpoints are unchanged. Successful
-holiday decisions are cached on the API for 24 hours per Gregorian date. Failed,
-invalid, or timed-out holiday responses are not cached and return 503 rather
-than silently assuming an ordinary weekday. The upstream timeout is 10 seconds.
+Failed, invalid, or timed-out holiday refreshes leave the database row intact and
+return 503 from the timetable cache endpoint. The upstream timeout is 10 seconds.
 
 ## Trips and positions
 

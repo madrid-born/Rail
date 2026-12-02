@@ -1,17 +1,24 @@
 # Metro data
 
-Use the explicitly selected database when running migrations. For the local `Rail5` database:
+## Create an empty database with EF
+
+The current EF baseline creates all Rail tables, indexes, constraints, and views
+without application data. Use a new database name when creating an empty copy.
 
 ```powershell
-$railConnection = 'Server=(LocalDb)\MSSQLLocalDB;Database=Rail5;Trusted_Connection=True;TrustServerCertificate=True;'
+$railConnection = 'Server=(LocalDb)\MSSQLLocalDB;Database=Rail_SchemaReference;Trusted_Connection=True;TrustServerCertificate=True;'
 dotnet ef database update --project Rail.Api --connection $railConnection
 ```
 
-To seed a **fresh** local database from the older `Metro` database, first migrate it to `20261126123309_MoveNoticesToAppSchema`, run `ImportLegacyMetro.sql` against the target, then apply the remaining migrations. The import script targets the legacy tables. Both databases must be on the same SQL Server instance. Take a backup before converting an existing database. Restoring that backup is the rollback path for the Metro reconstruction.
+## Adopt the baseline on an existing Rail_Live database
 
-## Empty main-server database
+1. Create a fresh `Rail_SchemaReference` database on the same SQL Server instance as `Rail_Live`. Run `dotnet ef database update 20261202090000_CurrentRailSchema --project Rail.Api --connection $referenceConnection` with its connection string.
+2. Run [AdoptRailLiveEfBaseline.sql](AdoptRailLiveEfBaseline.sql) with `Rail_Live` selected. It adds `app.Holidays` if needed, compares the schema with the reference, and records the EF baseline only if the comparison passes. Existing application rows are preserved. If the comparison fails, the transaction rolls back and the database difference must be reviewed before adoption.
+3. Run `dotnet ef database update --project Rail.Api --connection $liveConnection` for subsequent migrations.
 
-Apply [CreateRailLiveSchema.sql](CreateRailLiveSchema.sql) when provisioning an empty `Rail_Live` database. The script checks the database name, creates the application tables, constraints, indexes, and views in a transaction, and leaves the tables empty. This schema-only baseline leaves out EF migration history. Use separately reviewed schema-only scripts for later changes to this database. The historical EF migrations above are for the local conversion and include data changes.
+## Change the schema
+
+After changing the EF model, scaffold a migration with `dotnet ef migrations add <Name> --project Rail.Api` and apply it with `dotnet ef database update`. EF scaffolds migrations by comparing the model with its snapshot. Changes to SQL views and tables marked `ExcludeFromMigrations` go in explicit migration SQL.
 
 ## Compare and replace RailData
 
