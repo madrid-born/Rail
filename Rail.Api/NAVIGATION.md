@@ -8,6 +8,9 @@ stations, including intermediate scheduled stops on the same train. The planner
 chooses their order. Infeasible constraints return 404 instead of a direct walking
 suggestion. Unknown or unavailable stations return 400.
 
+Past departure times and past arrival deadlines return 400. A future arrival
+deadline can still return an itinerary whose calculated departure is in the past.
+
 Endpoint titles are resolved on the device from `tehran-region.pmtiles` using
 the nearest named main city street (primary, secondary, or tertiary road),
 followed by a Persian comma and the nearest named smaller street within 250 meters.
@@ -56,7 +59,9 @@ service determines the day type. Lookup failure returns 503 instead of assuming 
 weekday. The same calendar is passed into the train planner for vehicle searches.
 Traffic-adjusted access times determine train eligibility; exit times are evaluated
 at each train arrival. Reverse searches evaluate exit at the deadline and access
-backward from boarding. The existing per-end access budget applies after adjustment.
+backward from boarding. By default, station legs are bounded by the 24-hour
+timetable search window. The optional `maxWalkMinutes` query parameter sets a
+limit per station leg for any mode, including platform time and traffic adjustment.
 
 This changes station/train alternatives and door-to-door ranking. It does not change
 GraphHopper's street geometry or avoid a particular congested road: that requires

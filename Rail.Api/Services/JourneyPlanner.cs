@@ -23,7 +23,8 @@ public sealed class JourneyPlanner(AppDbContext db, HolidayCalendar? holidays = 
         int fallbackTransferMinutes, CancellationToken cancellationToken, bool arriveBy = false,
         bool useRequestedTransferTime = false, DateTime? observedAt = null, IReadOnlyList<string>? viaStationIds = null,
         int limit = 6, Func<string, DateTime, bool, int>? accessDuration = null,
-        Func<string, DateTime, bool, int>? exitDuration = null, IReadOnlyDictionary<DateOnly, string>? serviceDays = null)
+        Func<string, DateTime, bool, int>? exitDuration = null, IReadOnlyDictionary<DateOnly, string>? serviceDays = null,
+        bool exitArrivalIsNondecreasing = false)
     {
         var required = (viaStationIds ?? []).Distinct().Select((id, index) => (id, bit: 1 << index))
             .ToDictionary(item => item.id, item => item.bit);
@@ -58,12 +59,18 @@ public sealed class JourneyPlanner(AppDbContext db, HolidayCalendar? holidays = 
             .ToLookup(r => (r.StationId, r.FromLineId, r.ToLineId));
 
         var boardings = BuildBoardings(stops, datesByType, start.Ticks, end.Ticks, cancellationToken);
+        var departures = arriveBy ? null : GroupDepartures(boardings,
+            exitDuration is null || exitArrivalIsNondecreasing, exitDuration is not null, cancellationToken);
+        var alightings = arriveBy ? boardings.Select(boarding => boarding.Run).Distinct()
+            .SelectMany(run => run.Stops.Select((stop, index) => (run, stop, index)))
+            .Where(item => item.index > 0 && item.stop.CanUseStation)
+            .ToLookup(item => item.stop.StationId) : null;
         JourneyLeg[]? SearchFor(IReadOnlyDictionary<string, int> access, IReadOnlyDictionary<string, int> exit)
             => arriveBy ? SearchReverse(access, exit, start.Ticks, end.Ticks,
-                fallbackTransferMinutes * 60, boardings, transferRules, useRequestedTransferTime,
+                fallbackTransferMinutes * 60, alightings!, transferRules, useRequestedTransferTime,
                 (observedAt ?? start).Ticks, cancellationToken, required, accessDuration, exitDuration)
             : Search(access, exit, start.Ticks, end.Ticks, fallbackTransferMinutes * 60,
-                boardings, transferRules, cancellationToken, useRequestedTransferTime, (observedAt ?? start).Ticks, required, accessDuration, exitDuration);
+                departures!, transferRules, cancellationToken, useRequestedTransferTime, (observedAt ?? start).Ticks, required, accessDuration, exitDuration);
         var initial = SearchFor(accessSeconds, exitSeconds);
         if (limit <= 1) return initial is { Length: > 0 } ? [initial] : [];
         var choices = new List<JourneyLeg[]>();
@@ -91,7 +98,7 @@ public sealed class JourneyPlanner(AppDbContext db, HolidayCalendar? holidays = 
             .Take(Math.Clamp(limit, 1, 6)).ToArray();
     }
 
-    private static Dictionary<string, IGrouping<ServiceRoute, Boarding>[]> BuildBoardings(TimedStop[] stops,
+    private static List<Boarding> BuildBoardings(TimedStop[] stops,
         ILookup<string, DateOnly> datesByType, long start, long end, CancellationToken cancellationToken)
     {
         var boardings = new List<Boarding>();
@@ -121,14 +128,64 @@ public sealed class JourneyPlanner(AppDbContext db, HolidayCalendar? holidays = 
             }
         }
 
-        return boardings.GroupBy(b => b.Run.Stops[b.StopIndex].StationId)
-            .ToDictionary(station => station.Key, station => station.OrderBy(b => b.Departure)
-                .GroupBy(b => b.Run.Route).ToArray());
+        return boardings;
+    }
+
+    private static Dictionary<string, DepartureGroup[]> GroupDepartures(List<Boarding> boardings,
+        bool useFirstReachable, bool exitDurationVaries, CancellationToken cancellationToken)
+    {
+        var runGroups = new Dictionary<Run, int>();
+        if (useFirstReachable)
+        {
+            // Within a group every run visits the same stops and cannot overtake an earlier run.
+            // Taking the first reachable run then preserves both arrival time and required-station progress.
+            foreach (var route in boardings.Select(boarding => boarding.Run).Distinct().GroupBy(run => run.Route))
+            {
+                var lastRuns = new List<Run>();
+                foreach (var run in route.OrderBy(run => run.MidnightTicks + run.Stops[0].ArrivalTicks))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var group = lastRuns.FindIndex(previous => CanFollow(previous, run, exitDurationVaries));
+                    if (group < 0)
+                    {
+                        group = lastRuns.Count;
+                        lastRuns.Add(run);
+                    }
+                    else lastRuns[group] = run;
+                    runGroups.Add(run, group);
+                }
+            }
+        }
+        return boardings.GroupBy(boarding => boarding.Run.Stops[boarding.StopIndex].StationId)
+            .ToDictionary(station => station.Key, station => station
+                .GroupBy(boarding => (boarding.Run.Route, Group: runGroups.GetValueOrDefault(boarding.Run),
+                    StopIndex: useFirstReachable ? boarding.StopIndex : 0))
+                .Select(group => new DepartureGroup(group.Key.Route, group.OrderBy(boarding => boarding.Departure).ToArray(),
+                    useFirstReachable)).ToArray());
+    }
+
+    private static bool CanFollow(Run previous, Run run, bool exitDurationVaries)
+    {
+        if (previous.Stops.Length != run.Stops.Length || previous.IsExpress != run.IsExpress
+            || previous.DirectionStationId != run.DirectionStationId) return false;
+        var offset = run.MidnightTicks - previous.MidnightTicks;
+        for (var index = 0; index < run.Stops.Length; index++)
+        {
+            var first = previous.Stops[index];
+            var second = run.Stops[index];
+            // Whole-second duration rounding preserves arrival order on the same fractional-second grid.
+            if (first.StationId != second.StationId || first.CanUseStation != second.CanUseStation
+                || (first.DepartureTicks is null) != (second.DepartureTicks is null)
+                || first.ArrivalTicks > offset + second.ArrivalTicks
+                || (exitDurationVaries && first.ArrivalTicks % TimeSpan.TicksPerSecond != second.ArrivalTicks % TimeSpan.TicksPerSecond)
+                || first.DepartureTicks > offset + second.DepartureTicks) return false;
+        }
+        return true;
     }
 
     private static JourneyLeg[]? Search(IReadOnlyDictionary<string, int> accessSeconds,
         IReadOnlyDictionary<string, int> exitSeconds, long start, long end, int fallbackSeconds,
-        Dictionary<string, IGrouping<ServiceRoute, Boarding>[]> boardings,
+        Dictionary<string, DepartureGroup[]> boardings,
         ILookup<(string StationId, byte FromLineId, byte ToLineId), TransferRule> transferRules,
         CancellationToken cancellationToken, bool useRequestedTransferTime, long? observedAt, IReadOnlyDictionary<string, int> required,
         Func<string, DateTime, bool, int>? accessDuration, Func<string, DateTime, bool, int>? exitDuration)
@@ -169,27 +226,22 @@ public sealed class JourneyPlanner(AppDbContext db, HolidayCalendar? holidays = 
 
             foreach (var route in routes)
             {
-                var transfer = GetTransfer(label, route.Key, transferRules, fallbackSeconds, useRequestedTransferTime);
+                var transfer = GetTransfer(label, route.Route, transferRules, fallbackSeconds, useRequestedTransferTime);
                 var earliestBoarding = label.Arrival + (transfer?.MinimumSeconds ?? 0) * TimeSpan.TicksPerSecond;
-                foreach (var boarding in route)
+                var first = route.FirstBoardingAt(earliestBoarding);
+                var count = route.FirstOnly ? Math.Min(first + 1, route.Boardings.Length) : route.Boardings.Length;
+                for (var candidate = first; candidate < count; candidate++)
                 {
-                    if (boarding.Departure < earliestBoarding)
-                        continue;
-
+                    var boarding = route.Boardings[candidate];
                     var run = boarding.Run;
                     var runKey = (run.ServiceDate, run.TripId, label.Visited);
                     // A run boarded upstream already offers the same arrivals at all later stops.
-                    var lastNewStop = run.Stops.Length - 1;
-                    if (firstBoardedStop.TryGetValue(runKey, out var previousStop))
-                    {
-                        if (previousStop <= boarding.StopIndex)
-                            continue;
-                        lastNewStop = previousStop;
-                    }
+                    if (firstBoardedStop.TryGetValue(runKey, out var previousStop) && previousStop <= boarding.StopIndex)
+                        continue;
                     firstBoardedStop[runKey] = boarding.StopIndex;
 
                     var visited = label.Visited;
-                    for (var index = boarding.StopIndex + 1; index <= lastNewStop; index++)
+                    for (var index = boarding.StopIndex + 1; index < run.Stops.Length; index++)
                     {
                         var stop = run.Stops[index];
                         var arrival = run.MidnightTicks + stop.ArrivalTicks;
@@ -247,16 +299,11 @@ public sealed class JourneyPlanner(AppDbContext db, HolidayCalendar? holidays = 
 
     private static JourneyLeg[]? SearchReverse(IReadOnlyDictionary<string, int> accessSeconds,
         IReadOnlyDictionary<string, int> exitSeconds, long start, long end, int transferSeconds,
-        Dictionary<string, IGrouping<ServiceRoute, Boarding>[]> boardings,
+        ILookup<string, (Run run, TimedStop stop, int index)> alightings,
         ILookup<(string StationId, byte FromLineId, byte ToLineId), TransferRule> rules,
         bool useRequestedTransferTime, long observedAt, CancellationToken cancellationToken, IReadOnlyDictionary<string, int> required,
         Func<string, DateTime, bool, int>? accessDuration, Func<string, DateTime, bool, int>? exitDuration)
     {
-        var runs = boardings.Values.SelectMany(groups => groups).SelectMany(group => group)
-            .Select(boarding => boarding.Run).DistinctBy(run => (run.ServiceDate, run.TripId));
-        var alightings = runs.SelectMany(run => run.Stops.Select((stop, index) => (run, stop, index)))
-            .Where(item => item.index > 0 && item.stop.CanUseStation)
-            .ToLookup(item => item.stop.StationId);
         var queue = new PriorityQueue<Label, long>();
         var allRequired = (1 << required.Count) - 1;
         var best = new Dictionary<(string, ServiceRoute?, int), long>();
@@ -343,6 +390,21 @@ public sealed class JourneyPlanner(AppDbContext db, HolidayCalendar? holidays = 
     private sealed record Run(DateOnly ServiceDate, long TripId, ServiceRoute Route, string DirectionStationId,
         bool IsExpress, TimedStop[] Stops, long MidnightTicks);
     private sealed record Boarding(Run Run, int StopIndex, long Departure);
+    private sealed record DepartureGroup(ServiceRoute Route, Boarding[] Boardings, bool FirstOnly)
+    {
+        public int FirstBoardingAt(long earliest)
+        {
+            var first = 0;
+            var end = Boardings.Length;
+            while (first < end)
+            {
+                var middle = first + (end - first) / 2;
+                if (Boardings[middle].Departure < earliest) first = middle + 1;
+                else end = middle;
+            }
+            return first;
+        }
+    }
     private sealed record Label(string StationId, ServiceRoute? Route, long Arrival, Label? Previous, JourneyLeg? Leg, int Visited = 0);
 }
 

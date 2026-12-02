@@ -5,21 +5,21 @@ const model = defineModel<string>({ required: true });
 const root = ref<HTMLElement>();
 const toggle = ref<HTMLButtonElement>();
 const open = ref(false);
-const hour = ref('00');
-const minute = ref('00');
 const faDigits = (value: string) => value.replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]!);
 const label = computed(() => faDigits(model.value));
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'));
 const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
-function show() {
-  if (open.value) { close(); return; }
-  const parts = model.value.split(':');
-  hour.value = hours.includes(parts[0]!) ? parts[0]! : '00';
-  minute.value = minutes.includes(parts[1]!) ? parts[1]! : '00';
-  open.value = true;
-}
+const parts = computed(() => model.value.split(':'));
+const hour = computed({
+  get: () => hours.includes(parts.value[0]!) ? parts.value[0]! : '00',
+  set: value => { model.value = `${value}:${minute.value}`; },
+});
+const minute = computed({
+  get: () => minutes.includes(parts.value[1]!) ? parts.value[1]! : '00',
+  set: value => { model.value = `${hour.value}:${value}`; },
+});
+function show() { if (open.value) close(); else open.value = true; }
 function close() { open.value = false; toggle.value?.focus(); }
-function apply() { model.value = `${hour.value}:${minute.value}`; close(); }
 function closeOutside(event: PointerEvent) { if (!root.value?.contains(event.target as Node)) open.value = false; }
 onMounted(() => document.addEventListener('pointerdown', closeOutside));
 onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside));
@@ -38,7 +38,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside))
         <span aria-hidden="true">:</span>
         <label>دقیقه<select v-model="minute" aria-label="دقیقه"><option v-for="value in minutes" :key="value" :value="value">{{ faDigits(value) }}</option></select></label>
       </div>
-      <button type="button" class="button time-apply" @click="apply">تأیید ساعت</button>
+      <button type="button" class="button time-apply" @click="close">تأیید ساعت</button>
     </section>
   </div>
 </template>

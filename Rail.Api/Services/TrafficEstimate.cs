@@ -59,6 +59,11 @@ public sealed class TrafficEstimate(Func<DateOnly, string> dayType)
         return elapsed;
     }
 
+    private static int RoundSeconds(double duration) => (int)Math.Ceiling(duration - 1e-7);
+
+    public int DurationSeconds(StreetPath path, DateTime at, bool arriveBy = false)
+        => path.Source == "no_route" ? path.Seconds : RoundSeconds(Seconds(path.Seconds, at, path.Mode, arriveBy));
+
     public StreetPath Apply(StreetPath path, DateTime at, bool arriveBy = false)
     {
         if (path.Mode == "walk" || path.Source == "no_route") return path;
@@ -70,12 +75,12 @@ public sealed class TrafficEstimate(Func<DateOnly, string> dayType)
         var steps = path.Steps.Select(step =>
         {
             baseline += totalStepSeconds > 0 ? step.Seconds * path.Seconds / totalStepSeconds : 0;
-            var cumulative = (int)Math.Ceiling(Seconds(baseline, departure, path.Mode) - 1e-7);
+            var cumulative = RoundSeconds(Seconds(baseline, departure, path.Mode));
             var result = step with { Seconds = cumulative - previous };
             previous = cumulative;
             return result;
         }).ToArray();
-        return path with { Seconds = (int)Math.Ceiling(duration - 1e-7), Steps = steps,
+        return path with { Seconds = RoundSeconds(duration), Steps = steps,
             TrafficModel = "assumed_day_hour_v1", BaselineSeconds = path.Seconds };
     }
 }

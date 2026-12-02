@@ -64,7 +64,10 @@ public sealed class TrafficEstimateTests
     {
         var path = new StreetPath("car", 1000, 360, [[51.4, 35.7], [51.41, 35.71]],
             [new("First", 500, 180), new("Second", 500, 180)], "graphhopper");
-        var adjusted = Model().Apply(path, Evening);
+        var model = Model();
+        var adjusted = model.Apply(path, Evening);
+        Assert.Equal(adjusted.Seconds, model.DurationSeconds(path, Evening));
+        Assert.Equal(model.Apply(path, Evening, true).Seconds, model.DurationSeconds(path, Evening, true));
         Assert.Equal(360, adjusted.BaselineSeconds);
         Assert.Equal("assumed_day_hour_v1", adjusted.TrafficModel);
         Assert.Equal(adjusted.Seconds, adjusted.Steps.Sum(s => s.Seconds));

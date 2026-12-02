@@ -12,6 +12,30 @@ public sealed class WalkingJourneyTests
 {
     private static readonly DateTime Start = new(2026, 11, 14, 10, 0, 0);
 
+    [Theory]
+    [InlineData("departAt", "2026-11-14T09:59:59")]
+    [InlineData("arriveBy", "2026-11-14T06:29:59Z")]
+    public async Task RejectsAnExplicitTripTimeBeforeNow(string timeMode, string dateTime)
+    {
+        await using var db = Database();
+        var controller = new NavigationController(db, new JourneyPlanner(db), new FixedClock());
+        var result = await controller.FindWalkingJourney(35.68, 51.4, 35.72, 51.4, dateTime: dateTime, timeMode: timeMode);
+        var badRequest = Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(result.Result);
+        var problem = Assert.IsType<Microsoft.AspNetCore.Mvc.ProblemDetails>(badRequest.Value);
+        Assert.Equal("past-trip-time", problem.Extensions["code"]);
+    }
+
+    [Fact]
+    public async Task FutureArrivalDeadlineAllowsATripThatNeedsToStartBeforeNow()
+    {
+        await using var db = Database();
+        var controller = new NavigationController(db, new JourneyPlanner(db), new FixedClock());
+        var result = (await controller.FindWalkingJourney(35.68, 51.4, 35.72, 51.4,
+            dateTime: "2026-11-14T10:30", timeMode: "arriveBy")).Value!;
+        Assert.Equal(Start.AddMinutes(30), result.ArrivalLocal);
+        Assert.True(result.DepartureLocal < Start);
+    }
+
     [Fact]
     public void BfsAndDfsFromBothEndsExcludeDisconnectedCandidatesAndHandleCycles()
     {
@@ -225,6 +249,91 @@ public sealed class WalkingJourneyTests
     }
 
     [Fact]
+    public async Task DefaultSearchFindsMetroWithLongStationWalks()
+    {
+        await using var db = Database();
+        db.MetroLines.Add(new MetroLine { Id = 3, NameFa = "۳", NameEn = "3", Color = "#00ffff" });
+        db.Stations.AddRange(
+            new Station { Id = "entry", NameFa = "Entry", NameEn = "Entry", IsOperational = true, Latitude = 35.75m, Longitude = 51.45m },
+            new Station { Id = "exit", NameFa = "Exit", NameEn = "Exit", IsOperational = true, Latitude = 35.61m, Longitude = 51.44m });
+        AddRoute(db, 1, "line-three", 3, ["entry", "exit"]);
+        AddTrip(db, 1, 1, ["entry", "exit"], [40, 70]);
+        await db.SaveChangesAsync();
+        using var handler = new GraphHopperSecondsHandler(uri =>
+        {
+            if (uri.Contains("point=35.74343854650206,51.44609924970723&point=35.593776634972116,51.441880536322515"))
+                return 14_269_000;
+            if (uri.Contains("point=35.74343854650206,51.44609924970723&point=35.75,51.45"))
+                return 1_872_000;
+            if (uri.Contains("point=35.61,51.44&point=35.593776634972116,51.441880536322515"))
+                return 1_788_000;
+            return null;
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1:8989/") };
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var streetRouting = new StreetRouting(http, new ConfigurationBuilder().Build(), cache);
+        var controller = new NavigationController(db, new JourneyPlanner(db), new FixedClock(), streetRouting);
+
+        foreach (var timeMode in new[] { "departAt", "arriveBy" })
+        {
+            var result = (await controller.FindWalkingJourney(35.74343854650206, 51.44609924970723,
+                35.593776634972116, 51.441880536322515, timeMode: timeMode,
+                dateTime: timeMode == "departAt" ? "2026-11-14T10:00" : "2026-11-14T12:00")).Value!;
+            Assert.False(result.WalkOnly);
+            Assert.Equal(1, Assert.Single(result.Legs).TripId);
+            Assert.Equal(1872 + WalkingJourney.PlatformSeconds, result.Access!.Seconds);
+            Assert.Equal(1788 + WalkingJourney.PlatformSeconds, result.Exit!.Seconds);
+            Assert.True(result.TotalSeconds < result.DirectWalkSeconds);
+        }
+
+        var explicitLimit = (await controller.FindWalkingJourney(35.74343854650206, 51.44609924970723,
+            35.593776634972116, 51.441880536322515, maxWalkMinutes: 30)).Value!;
+        Assert.True(Assert.Single(explicitLimit.Options).WalkOnly);
+    }
+
+    [Fact]
+    public async Task DefaultArrivalSearchKeepsDrivingLegsOverThirtyMinutesAfterTrafficAdjustment()
+    {
+        await using var db = Database();
+        await Seed(db);
+        var entry = (await db.Stations.FindAsync("moniriyeh"))!;
+        entry.Latitude = 35.72m; entry.Longitude = 51.32m;
+        var exit = (await db.Stations.FindAsync("shahid-ghodousi"))!;
+        exit.Latitude = 35.81m; exit.Longitude = 50.95m;
+        AddTrip(db, 100, 1, ["moniriyeh", "shahid-ghodousi"], [345, 380]);
+        await db.SaveChangesAsync();
+        using var handler = new GraphHopperSecondsHandler(uri =>
+        {
+            if (uri.Contains("profile=foot")) return 47_104_000;
+            if (uri.Contains("point=35.74345762707976,51.44599559691403&point=35.72,51.32"))
+                return 860_000;
+            if (uri.Contains("point=35.81,50.95&point=35.80566161957485,50.91581781719151"))
+                return 419_000;
+            return null;
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1:8989/") };
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var streetRouting = new StreetRouting(http, new ConfigurationBuilder().Build(), cache);
+        var controller = new NavigationController(db, new JourneyPlanner(db), new FixedClock(), streetRouting);
+
+        var result = (await controller.FindWalkingJourney(35.74345762707976, 51.44599559691403,
+            35.80566161957485, 50.91581781719151, dateTime: "2026-11-14T17:00",
+            timeMode: "arriveBy", accessMode: "car", exitMode: "car")).Value!;
+        Assert.False(result.WalkOnly);
+        Assert.Equal(100, Assert.Single(result.Legs).TripId);
+        Assert.True(result.Access!.Seconds > 30 * 60);
+        Assert.Equal(419, result.Exit!.Path!.BaselineSeconds);
+        Assert.True(result.Exit.Seconds > 30 * 60);
+        Assert.True(result.ArrivalLocal <= result.RequestedTimeLocal);
+        Assert.True(result.TotalSeconds < result.DirectWalkSeconds);
+
+        var explicitLimit = (await controller.FindWalkingJourney(35.74345762707976, 51.44599559691403,
+            35.80566161957485, 50.91581781719151, maxWalkMinutes: 30, dateTime: "2026-11-14T17:00",
+            timeMode: "arriveBy", accessMode: "car", exitMode: "car")).Value!;
+        Assert.True(Assert.Single(explicitLimit.Options).WalkOnly);
+    }
+
+    [Fact]
     public async Task GraphHopperMillisecondsKeepMetroConnectionsForArrivalDeadline()
     {
         await using var db = Database();
@@ -234,7 +343,8 @@ public sealed class WalkingJourneyTests
         var destination = (await db.Stations.FindAsync("shahid-ghodousi"))!;
         destination.Latitude = 35.73m; destination.Longitude = 51.44m;
         await db.SaveChangesAsync();
-        using var handler = new GraphHopperSecondsHandler();
+        using var handler = new GraphHopperSecondsHandler(uri => uri.Contains("profile=car") ? 482_000
+            : uri.Contains("point=35.6801,51.4001&point=35.7301,51.4401") ? 7_200_000 : 584_000);
         using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1:8989/") };
         using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -254,14 +364,13 @@ public sealed class WalkingJourneyTests
         Assert.True(response.DepartureLocal < response.Legs[0].DepartureLocal.AddSeconds(-(482 + 300)));
     }
 
-    private sealed class GraphHopperSecondsHandler : HttpMessageHandler
+    private sealed class GraphHopperSecondsHandler(Func<string, int?> durationMilliseconds) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var uri = request.RequestUri!.ToString();
-            var direct = uri.Contains("point=35.6801,51.4001&point=35.7301,51.4401");
-            var duration = uri.Contains("profile=car") ? "482000" : direct ? "7200000" : "584000";
-            var json = """{"paths":[{"distance":1758.537,"time":DURATION,"points":{"type":"LineString","coordinates":[[51.4,35.68],[51.44,35.73]]},"instructions":[]}]}""".Replace("DURATION", duration);
+            var duration = durationMilliseconds(request.RequestUri!.ToString());
+            var json = duration is null ? """{"paths":[]}"""
+                : $$"""{"paths":[{"distance":1758.537,"time":{{duration}},"points":{"type":"LineString","coordinates":[[51.4,35.68],[51.44,35.73]]},"instructions":[]}]}""";
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
         }
     }
@@ -287,6 +396,22 @@ public sealed class WalkingJourneyTests
         Assert.Equal(2, required![0].StopCount); // No artificial transfer at the required station.
         Assert.Null(await planner.FindAsync(access, exit, Start, Start.AddHours(1), 2, default, arriveBy,
             viaStationIds: ["nearest"]));
+    }
+
+    [Fact]
+    public async Task LaterTrainWithTheSameStopsCanOvertakeAnEarlierTrain()
+    {
+        await using var db = Database();
+        await Seed(db);
+        AddTrip(db, 100, 1, ["moniriyeh", "far-exit", "shahid-ghodousi"], [45, 55, 65]);
+        AddTrip(db, 101, 1, ["moniriyeh", "far-exit", "shahid-ghodousi"], [50, 52, 57]);
+        await db.SaveChangesAsync();
+
+        var planner = new JourneyPlanner(db);
+        var legs = await planner.FindAsync(new Dictionary<string, int> { ["moniriyeh"] = 0 },
+            new Dictionary<string, int> { ["shahid-ghodousi"] = 0 }, Start.AddMinutes(40), Start.AddHours(2),
+            2, default, viaStationIds: ["far-exit"]);
+        Assert.Equal(101, Assert.Single(legs!).TripId);
     }
 
     [Theory]
@@ -367,8 +492,10 @@ public sealed class WalkingJourneyTests
         public override DateTimeOffset GetUtcNow() => new(2026, 11, 14, 6, 30, 0, TimeSpan.Zero);
     }
 
-    [Fact]
-    public async Task TimeDependentExitCanChangeTheWinningStationAndUsesTrainArrival()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TimeDependentExitCanChangeTheWinningStationAndUsesTrainArrival(bool exitArrivalIsNondecreasing)
     {
         await using var db = Database();
         await Seed(db);
@@ -382,7 +509,7 @@ public sealed class WalkingJourneyTests
             exitDuration: (station, at, backwards) => {
                 Assert.False(backwards); atTimes.Add(at);
                 return station == "far-exit" ? 1200 : 120;
-            });
+            }, exitArrivalIsNondecreasing: exitArrivalIsNondecreasing);
         Assert.Equal("shahid-ghodousi", adjusted[0][^1].ToStationId);
         Assert.Contains(Start.AddMinutes(20), atTimes);
     }

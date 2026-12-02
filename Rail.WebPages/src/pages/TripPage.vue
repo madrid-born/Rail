@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import JourneyMap from '../components/JourneyMap.vue';
@@ -13,7 +13,7 @@ import { searchStations, stationSearchWords } from '../services/stationSearch';
 import { journeyChoices, selectedJourney } from '../services/journeyChoices';
 import { tripDuration as duration } from '../services/tripDuration';
 import { itineraryRailStyle } from '../services/itineraryStyle';
-import { cachedTrip, cacheTrip, isTripFresh, rememberTripChoice } from '../services/tripCache';
+import { cachedTrip, cacheTrip, forgetTrip, rememberTripChoice } from '../services/tripCache';
 import { apiBase } from '../services/api';
 import { addStreetPaths, journeyGraph, intermediateStations, nearestStation, parseMapPoint } from '../services/journey';
 import { gregorianToJalali } from '../services/jalaliDate';
@@ -33,6 +33,7 @@ const modes: { value: TravelMode; label: string }[] = [
   { value: 'walk', label: 'پیاده‌روی' }, { value: 'car', label: 'خودرو / تاکسی' }, { value: 'motorcycle', label: 'موتورسیکلت' },
 ];
 const modeLabel = (mode: string) => mode === 'car' ? 'سواری' : modes.find(item => item.value === mode)?.label ?? 'پیاده‌روی';
+const pastTripTimeMessage = 'زمان شروع یا پایان انتخاب‌شده گذشته است. زمان دیگری یا گزینهٔ «همین حالا» را انتخاب کنید.';
 function syncControls() {
   const current = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit',
     day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).replace(' ', 'T');
@@ -57,6 +58,7 @@ function planQuery() {
 async function applyPlan() {
   const query = planQuery();
   const target = router.resolve({ query });
+  forgetTrip(target.fullPath);
   if (target.fullPath === route.fullPath) await search();
   else await router.replace({ query });
 }
@@ -113,7 +115,6 @@ const destination = computed(() => snapshot.value?.data.stations.find(station =>
 const loading = ref(false);
 const error = ref('');
 let request: AbortController | undefined;
-let refreshTimer: ReturnType<typeof setInterval> | undefined;
 const graph = computed(() => {
   if (!snapshot.value || !result.value) return;
   try {
@@ -199,17 +200,17 @@ function legDuration(index: number) {
     : localTime(result.value.legs[index - 1]!.arrivalLocal);
   return Math.max(0, (localTime(result.value.legs[index]!.arrivalLocal) - start) / 1000);
 }
-async function search(background = false) {
-  if (background && request) return;
+async function search() {
   request?.abort();
   const current = new AbortController();
   const cacheKey = route.fullPath;
   request = current;
-  if (!background) { responseResult.value = undefined; selectedChoiceId.value = undefined; }
+  responseResult.value = undefined;
+  selectedChoiceId.value = undefined;
   error.value = '';
   loading.value = false;
   if (!from.value || !to.value) { error.value = 'مبدأ و مقصد را روی نقشه انتخاب کنید.'; request = undefined; return; }
-  loading.value = !background;
+  loading.value = true;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await checkNetworkCache();
@@ -224,6 +225,10 @@ async function search(background = false) {
     timeout = setTimeout(() => current.abort(), 60_000);
     const response = await fetch(`${apiBase}/api/navigation/walking-journeys?${query}`, { signal: current.signal, cache: 'no-store', headers: { Accept: 'application/json' } });
     if (response.status === 404) throw new Error('no-route');
+    if (response.status === 400) {
+      const problem = await response.json().catch(() => null);
+      if (problem?.code === 'past-trip-time') throw new Error('past-trip-time');
+    }
     if (!response.ok) throw new Error('journey');
     const data: WalkingJourneyResult = await response.json();
     if (!current.signal.aborted) {
@@ -232,9 +237,16 @@ async function search(background = false) {
       cacheTrip(cacheKey, data, selectedChoiceId.value);
     }
   } catch (failure) {
-    if (request === current) error.value = failure instanceof Error && failure.message === 'no-route'
-      ? 'مسیر مناسبی با زمان و ایستگاه‌های انتخابی پیدا نشد. زمان یا ایستگاه‌های الزامی را تغییر دهید.'
-      : 'دریافت مسیر ممکن نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.';
+    if (request === current) {
+      const reason = failure instanceof Error ? failure.message : '';
+      if (reason === 'past-trip-time') {
+        error.value = pastTripTimeMessage;
+      } else {
+        error.value = reason === 'no-route'
+          ? 'مسیر مناسبی با زمان و ایستگاه‌های انتخابی پیدا نشد. زمان یا ایستگاه‌های الزامی را تغییر دهید.'
+          : 'دریافت مسیر ممکن نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.';
+      }
+    }
   } finally {
     clearTimeout(timeout);
     if (request === current) { loading.value = false; request = undefined; }
@@ -247,24 +259,17 @@ watch(() => route.fullPath, () => {
   if (route.name !== 'new-trip') return;
   syncControls();
   const saved = cachedTrip(route.fullPath);
-  if (!saved) { void search(); return; }
+  if (!saved) {
+    void search();
+    return;
+  }
   request?.abort(); request = undefined;
   responseResult.value = saved.response;
   selectedChoiceId.value = selectedJourney(saved.response, saved.selectedChoiceId).id;
   loading.value = false; error.value = '';
-  if (!isTripFresh(route.fullPath)) void search(true);
 }, { immediate: true });
-function refresh() {
-  if (route.name === 'new-trip' && document.visibilityState === 'visible' && !isTripFresh(route.fullPath)) void search(true);
-}
-onMounted(() => {
-  refreshTimer = setInterval(refresh, 30_000);
-  document.addEventListener('visibilitychange', refresh);
-});
 onBeforeUnmount(() => {
   request?.abort(); request = undefined;
-  clearInterval(refreshTimer);
-  document.removeEventListener('visibilitychange', refresh);
 });
 </script>
 
@@ -361,7 +366,8 @@ onBeforeUnmount(() => {
   </details>
   <p v-if="loading" class="card" role="status">در حال یافتن بهترین مسیر…</p>
   <section v-if="error" class="card" role="alert">
-    <p>{{ error }} {{ result ? 'اطلاعات مربوط به آخرین دریافت موفق است.' : '' }}</p><button class="text-button" @click="search()">تلاش دوباره</button>
+    <p>{{ error }}</p>
+    <button v-if="error !== pastTripTimeMessage" class="text-button" @click="search()">تلاش دوباره</button>
   </section>
   <section v-if="result?.walkOnly" class="card" role="status">
     <JourneyMap :key="result.id" v-if="graph && from && to" :graph="graph" :from="from" :to="to" />

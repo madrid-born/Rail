@@ -86,8 +86,7 @@ The trip page calls `GET /api/navigation/walking-journeys` with both coordinates
 Optional query parameters are `dateTime` (ISO, interpreted in Tehran when no offset
 is supplied), `timeMode=departAt|arriveBy`, `accessMode=walk|car|motorcycle`,
 and `exitMode=walk|car|motorcycle`. Transfers use a fixed two minutes; this is not
-a query/form setting. The form saves its choices in the URL; automatic refresh
-preserves the selected time. Its Jalali calendar supports month/day selection,
+a query/form setting. The form saves its choices in the URL. Its Jalali calendar supports month/day selection,
 manual Persian/Arabic/Latin date digits, and leap-date validation. Dates convert
 to the API's ISO Gregorian representation internally; all visible dates are Jalali.
 Date/time controls and the two travel-mode controls each share one row. The
@@ -98,8 +97,8 @@ applies the selected point; cancel retains the original point.
 Departure searches minimize door-to-door arrival. Arrival searches work backward
 to find the latest departure that includes the final street leg before the deadline.
 BFS and DFS from both ends exclude disconnected candidates. Candidate stations
-include the four nearest and the two nearest on each operational line, subject
-to a 30-minute access budget. Direct walking is also compared.
+include the four nearest and the two nearest on each operational line. The
+planner compares complete journeys, including direct walking when available.
 
 Run self-hosted GraphHopper alongside Rail.Api; see the [routing setup guide](../infrastructure/graphhopper/README.md).
 Configure `GraphHopper__BaseUrl` and profile names on the server. No API key is needed.
@@ -114,8 +113,8 @@ mode-dependent speed. Add 300 seconds per end for station entry/exit. Line trans
 Rail sections remain station-to-station diagrams because the database does not
 contain surveyed track/corridor polylines. All travel times are estimates;
 car estimates exclude traffic, and future traffic is not predicted. Train positions and arrival countdowns use
-database schedules, not observed train locations. Visible trip pages refresh
-every 30 seconds and retain the last successful result with a warning on failure.
+database schedules, not observed train locations. Returning to a cached trip keeps
+the selected itinerary. Use «محاسبه مسیر» to calculate it again.
 
 The map uses `maplibre-gl`, `pmtiles` and `@protomaps/basemaps`. Shared setup in
 `src/services/map.ts` registers the bundled MapLibre worker and PMTiles protocol

@@ -19,7 +19,7 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         [FromQuery, Required, Range(-180d, 180d)] double? fromLongitude,
         [FromQuery, Required, Range(-90d, 90d)] double? toLatitude,
         [FromQuery, Required, Range(-180d, 180d)] double? toLongitude,
-        [FromQuery, Range(1, 90)] int maxWalkMinutes = 30,
+        [FromQuery, Range(1, 90)] int? maxWalkMinutes = null,
         CancellationToken cancellationToken = default,
         [FromQuery, StringLength(64)] string? dateTime = null,
         [FromQuery, RegularExpression("^(departAt|arriveBy)$")] string timeMode = "departAt",
@@ -31,6 +31,8 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         if (viaStationIds.Length > 8 || viaStationIds.Any(id => string.IsNullOrEmpty(id) || id.Length > 100))
             return BadRequest(new ProblemDetails { Detail = "Choose up to eight valid required stations." });
         const int transferMinutes = 2;
+        const int searchWindowSeconds = 24 * 60 * 60;
+        var stationLegBudget = maxWalkMinutes * 60 ?? searchWindowSeconds;
         var now = TehranTime.Now(clock);
         var requested = now;
         if (!string.IsNullOrWhiteSpace(dateTime))
@@ -41,9 +43,15 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         }
         if (requested.Year is < 2000 or > 2100)
             return BadRequest(new ProblemDetails { Detail = "The selected date is outside the supported range." });
+        if (requested < now)
+            return BadRequest(new ProblemDetails
+            {
+                Detail = "The selected departure time or arrival deadline has already passed.",
+                Extensions = { ["code"] = "past-trip-time" }
+            });
         var arriveBy = timeMode == "arriveBy";
-        var start = arriveBy ? requested.AddHours(-24) : requested;
-        var end = arriveBy ? requested : requested.AddHours(24);
+        var start = arriveBy ? requested.AddSeconds(-searchWindowSeconds) : requested;
+        var end = arriveBy ? requested : requested.AddSeconds(searchWindowSeconds);
         var serviceDays = new Dictionary<DateOnly, string>();
         try
         {
@@ -111,39 +119,46 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
                 }
                 finally { concurrency.Release(); }
             }));
-            return routes.Where(access => access.Seconds <= maxWalkMinutes * 60 && access.Path?.Source != "no_route").ToArray();
+            return routes.Where(access => access.Path?.Source != "no_route").ToArray();
         }
         var originTask = Candidates(fromLatitude!.Value, fromLongitude!.Value, accessMode, false);
         var destinationTask = Candidates(toLatitude!.Value, toLongitude!.Value, exitMode, true);
         await Task.WhenAll(originTask, destinationTask);
-        var rawOrigins = (await originTask).ToDictionary(a => a.StationId);
-        var rawExits = (await destinationTask).ToDictionary(a => a.StationId);
-        var adjusted = new Dictionary<(string, long, bool, bool), WalkingAccess>();
-        WalkingAccess Adjust(WalkingAccess access, DateTime at, bool backwards, bool exiting)
-        {
-            if (access.Path is not { Mode: "car" or "motorcycle" } path) return access;
-            var key = (access.StationId, at.Ticks, backwards, exiting);
-            if (adjusted.TryGetValue(key, out var saved)) return saved;
-            // Platform time is outside street travel: after access, before exit.
-            var streetAt = at.AddSeconds(backwards && !exiting ? -WalkingJourney.PlatformSeconds
-                : !backwards && exiting ? WalkingJourney.PlatformSeconds : 0);
-            var result = traffic.Apply(path, streetAt, backwards);
-            return adjusted[key] = access with { Seconds = result.Seconds + WalkingJourney.PlatformSeconds, Path = result };
-        }
-        int Duration(string station, DateTime at, bool backwards, bool exiting)
-        {
-            var value = Adjust((exiting ? rawExits : rawOrigins)[station], at, backwards, exiting).Seconds;
-            // Searches span at most 24 hours; this sentinel makes over-budget legs infeasible.
-            return value <= maxWalkMinutes * 60 ? value : 86401;
-        }
-        var (origins, destinations) = WalkingJourney.ConnectCandidates(graph,
-            rawOrigins.Values.Where(a => arriveBy || Duration(a.StationId, requested, false, false) <= maxWalkMinutes * 60).ToArray(),
-            rawExits.Values.Where(a => !arriveBy || Duration(a.StationId, requested, true, true) <= maxWalkMinutes * 60).ToArray());
         var directMeters = WalkingJourney.Distance(fromLatitude.Value, fromLongitude.Value, toLatitude.Value, toLongitude.Value);
         var directSeconds = (int)Math.Ceiling(directMeters / WalkingJourney.MetersPerSecond);
         var directPath = streetRouting is null ? null : await streetRouting.RouteAsync(fromLatitude.Value, fromLongitude.Value,
             toLatitude.Value, toLongitude.Value, "walk", cancellationToken);
         if (directPath is not null) { directSeconds = directPath.Seconds; directMeters = directPath.DistanceMeters; }
+        var rawOrigins = (await originTask).Where(a => a.Seconds <= stationLegBudget).ToDictionary(a => a.StationId);
+        var rawExits = (await destinationTask).Where(a => a.Seconds <= stationLegBudget).ToDictionary(a => a.StationId);
+        var adjustedDurations = new Dictionary<(string StationId, long Ticks, bool Backwards, bool Exiting), int>();
+        // Platform time is outside street travel: after access, before exit.
+        static DateTime StreetTime(DateTime at, bool backwards, bool exiting)
+            => at.AddSeconds(backwards && !exiting ? -WalkingJourney.PlatformSeconds
+                : !backwards && exiting ? WalkingJourney.PlatformSeconds : 0);
+        WalkingAccess Adjust(WalkingAccess access, DateTime at, bool backwards, bool exiting)
+        {
+            if (access.Path is not { Mode: "car" or "motorcycle" } path) return access;
+            var result = traffic.Apply(path, StreetTime(at, backwards, exiting), backwards);
+            return access with { Seconds = result.Seconds + WalkingJourney.PlatformSeconds, Path = result };
+        }
+        int Duration(string station, DateTime at, bool backwards, bool exiting)
+        {
+            var access = (exiting ? rawExits : rawOrigins)[station];
+            var value = access.Seconds;
+            if (access.Path is { Mode: "car" or "motorcycle" } path)
+            {
+                var key = (station, at.Ticks, backwards, exiting);
+                if (!adjustedDurations.TryGetValue(key, out value))
+                    adjustedDurations[key] = value = traffic.DurationSeconds(path, StreetTime(at, backwards, exiting), backwards)
+                        + WalkingJourney.PlatformSeconds;
+            }
+            // A duration beyond the search window makes over-budget legs infeasible.
+            return value <= stationLegBudget ? value : searchWindowSeconds + 1;
+        }
+        var (origins, destinations) = WalkingJourney.ConnectCandidates(graph,
+            rawOrigins.Values.Where(a => arriveBy || Duration(a.StationId, requested, false, false) <= stationLegBudget).ToArray(),
+            rawExits.Values.Where(a => !arriveBy || Duration(a.StationId, requested, true, true) <= stationLegBudget).ToArray());
         JourneyLeg[][] routes;
         try
         {
@@ -152,7 +167,9 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
                 destinations.ToDictionary(item => item.StationId, item => item.Seconds), start, end, transferMinutes, cancellationToken,
                 arriveBy, true, now, viaStationIds,
                 accessDuration: (station, at, backwards) => Duration(station, at, backwards, false),
-                exitDuration: (station, at, backwards) => Duration(station, at, backwards, true), serviceDays: serviceDays);
+                exitDuration: exitMode == "walk" ? null : (station, at, backwards) => Duration(station, at, backwards, true),
+                // Traffic-adjusted arrival order is preserved by the model unless an explicit leg cap excludes a trip.
+                serviceDays: serviceDays, exitArrivalIsNondecreasing: maxWalkMinutes is null);
         }
         catch (HolidayCalendarException)
         {
@@ -165,7 +182,7 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
             var exit = Adjust(rawExits[legs[^1].ToStationId], legs[^1].ArrivalLocal, false, true);
             var departure = arriveBy ? legs[0].DepartureLocal.AddSeconds(-access.Seconds) : requested;
             var arrival = legs[^1].ArrivalLocal.AddSeconds(exit.Seconds);
-            if (access.Seconds > maxWalkMinutes * 60 || exit.Seconds > maxWalkMinutes * 60
+            if (access.Seconds > stationLegBudget || exit.Seconds > stationLegBudget
                 || arriveBy && arrival > requested) continue;
             var id = string.Join("/", legs.Select(leg => $"{leg.RouteId}:{leg.FromStationId}:{leg.ToStationId}"));
             options.Add(new(id, false, access, exit, legs, departure, arrival, (int)Math.Ceiling((arrival - departure).TotalSeconds)));
