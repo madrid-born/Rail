@@ -57,15 +57,14 @@ watch([() => props.stationId, retry], async ([id], _, onCleanup) => {
 </template>
 
 <style scoped>
-.station-platforms { margin-block-start: 22px; }
-.platform-pair { display: flex; justify-content: center; gap: 0; direction: ltr; padding-block-start: 28px; }
+.station-platforms { margin-block-start: 22px; padding-inline: clamp(8px, 1.2vw, 16px); }
+.platform-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); direction: ltr; padding-block-start: 28px; }
 .route-pair + .route-pair { margin-block-start: 28px; }
 .shared-endpoint { display: grid; justify-items: center; gap: 7px; padding-block: 7px; }
 .shared-endpoint :deep(.station-name-badge) { justify-self: center; font-size: 11px; padding: 2px 5px; }
 .shared-dots { display: grid; gap: 3px; }
 .shared-dots i { width: 2px; height: 2px; border-radius: 50%; background: var(--line-color); }
-.compact-platform { width: 140px; min-width: 0; }
-.compact-platform :deep(.platform-layout) { margin-block-start: 0; }
+.compact-platform :deep(.platform-layout) { max-width: none; margin-block-start: 0; }
 .compact-platform :deep(.station-name-badge) { font-size: 11px; padding: 2px 5px; }
 .compact-platform :deep(.continuation) { gap: 3px; }
 .compact-platform :deep(.continuation i) { width: 2px; height: 2px; }

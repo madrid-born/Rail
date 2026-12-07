@@ -57,7 +57,7 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
   </EmptyState>
   <EmptyState v-else-if="!station" icon="stations" title="ایستگاه پیدا نشد" description="از فهرست ایستگاه‌ها یک ایستگاه را انتخاب کنید." />
   <template v-else>
-    <PageHeading :title="station.nameFa" :description="station.nameEn" :color="lineColor" />
+    <PageHeading class="station-heading" :title="station.nameFa" :description="station.nameEn" :color="lineColor" />
     <section v-if="page?.needsContribution" class="card contribution" aria-labelledby="contribution-title">
       <h2 id="contribution-title">در ثبت اطلاعات این ایستگاه به کمک شما نیاز داریم</h2>
       <RouterLink class="button" :to="{ name: 'station-contribution', params: { stationId } }">
@@ -135,6 +135,7 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
 </template>
 
 <style scoped>
+.station-heading :deep(h1) { font-size: clamp(26px, 3.6vw, 36px); overflow-wrap: anywhere; }
 .contribution { display: grid; justify-items: start; margin-block-end: 22px; }
 .contribution h2 { font-size: 17px; margin: 0; }
 .contribution .button { justify-self: center; text-align: center; }

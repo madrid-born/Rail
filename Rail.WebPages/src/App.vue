@@ -63,7 +63,8 @@ watch(() => route.fullPath, async () => {
 <template>
   <AppHeader :key="route.name === 'map' ? 'map' : 'pages'" :fixed="route.name === 'map'"
     :page-title="pageHeading?.title ?? String(route.meta.title ?? '')" :page-color="pageHeading?.color" />
-  <main ref="content" tabindex="-1" :class="{ 'map-page-shell': route.name === 'map' }">
+  <main ref="content" tabindex="-1"
+    :class="{ 'map-page-shell': route.name === 'map', 'station-page-shell': route.name === 'specific-station' }">
     <RouterView />
   </main>
   <BottomNavigation />
@@ -75,4 +76,5 @@ watch(() => route.fullPath, async () => {
 
 <style scoped>
 main.map-page-shell { position: fixed; inset: var(--map-header-offset) 0 0; width: 100%; margin: 0; padding: 0; overflow: hidden; }
+main.station-page-shell { width: 100%; padding-inline: clamp(8px, 1.2vw, 16px); font-size: .9375rem; }
 </style>

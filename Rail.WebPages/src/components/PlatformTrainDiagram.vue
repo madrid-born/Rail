@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { authenticatedFetch } from '../services/auth';
 import escalatorIn from '../assets/escalator-in.svg';
 import escalatorOut from '../assets/escalator-out.svg';
@@ -18,6 +18,11 @@ const positionForm = ref<InstanceType<typeof BoardingPositionForm>>();
 const number = new Intl.NumberFormat('fa-IR', { useGrouping: false });
 const gap = 10;
 const cabLength = 36;
+const baseDiagramWidth = 184;
+const compactDiagramWidth = 140;
+const trainLane = ref<HTMLElement>();
+const laneWidth = ref(0);
+const labelHeights = reactive(new Map<string, number>());
 const badges = [
   { key: 'escalatorIn', icon: escalatorIn, label: 'پله برقی به این سکو' },
   { key: 'escalatorOut', icon: escalatorOut, label: 'پله برقی از این سکو' },
@@ -106,6 +111,10 @@ function carriageNumberY(carriage: { height: number; front: boolean }) {
 const doors = computed(() => props.platform.doorsPerCarriage ?? 0);
 const carriageHeight = computed(() => props.confirmedPositions ? Math.max(168, (doors.value * 12 + 20) * 3) : Math.max(108, doors.value * 23 + 20));
 const recordHeight = computed(() => props.confirmedPositions ? 94 : 26);
+// Give extra width to the labels while keeping the train at the same scale on wider screens.
+const diagramWidth = computed(() => props.confirmedPositions
+  ? baseDiagramWidth * Math.max(1, laneWidth.value / compactDiagramWidth) : baseDiagramWidth);
+const labelWidth = computed(() => props.confirmedPositions ? diagramWidth.value - 63 : 82);
 const trainHeight = computed(() => {
   const last = carriages.value.at(-1);
   return Math.max(last ? last.top + last.height : 0, positionLabels.value.at(-1)?.bottom ?? 0);
@@ -142,14 +151,41 @@ const carriages = computed(() => {
 const positionLabels = computed(() => {
   let nextTop = 0;
   return carriages.value.flatMap(carriage => carriage.slots.filter(slot => slot.entries.length).map(slot => {
+    const key = `${carriage.number}/${slot.door}`;
     const doorY = carriage.top + slot.y + 7;
-    const height = slot.entries.length * (recordHeight.value + 2) - 2;
-    const top = Math.max(nextTop, doorY - recordHeight.value / 2);
+    const estimatedHeight = slot.entries.length * (recordHeight.value + 2) - 2;
+    const height = labelHeights.get(key) ?? estimatedHeight;
+    const anchorOffset = Math.min(height, recordHeight.value) / 2;
+    const top = Math.max(nextTop, doorY - anchorOffset);
     const bottom = top + height;
     nextTop = bottom + 2;
-    return { key: `${carriage.number}/${slot.door}`, entries: slot.entries, doorY, height, top, bottom };
+    return { key, entries: slot.entries, doorY, height, top, bottom, anchorY: top + anchorOffset };
   }));
 });
+watch([trainLane, carriages], ([lane], _, onCleanup) => {
+  if (!props.confirmedPositions || !lane) return;
+  const observer = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      if (target === lane) {
+        laneWidth.value = contentRect.width;
+      } else {
+        const key = (target as HTMLElement).dataset.labelKey;
+        if (key) labelHeights.set(key, Math.ceil(contentRect.height));
+      }
+    }
+  });
+  observer.observe(lane);
+  for (const label of lane.querySelectorAll('.door-records')) observer.observe(label);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
+function connector(doorY: number, anchorY: number) {
+  if (props.detailsLeft) {
+    const right = diagramWidth.value;
+    return `M${right - 52} ${doorY}H${right - 56}L${right - 60} ${anchorY}H${right - 62}`;
+  }
+  return props.confirmedPositions ? `M52 ${doorY}H56L60 ${anchorY}H62` : `M88 ${doorY}H92L99 ${anchorY}H101`;
+}
 const firstTerminal = computed(() => frontAtBottom.value ? props.platform.originNameFa : props.platform.directionNameFa);
 const lastTerminal = computed(() => frontAtBottom.value ? props.platform.directionNameFa : props.platform.originNameFa);
 const lineColors = computed(() => ({ [props.platform.lineId]: props.platform.lineColor }));
@@ -220,12 +256,12 @@ async function cancelDoorSelection() {
     @click="startDoorSelection">افزودن موقعیت جدید</button>
   <p v-if="failed" role="status">اطلاعات موقعیت‌ها دریافت نشد. <button class="text-button" type="button" @click="loadPositions">تلاش دوباره</button></p>
   <div class="platform-layout">
-    <figure class="train-lane" :class="{ 'details-left': detailsLeft, compact: !!confirmedPositions }" :style="{ '--line-color': lineColor }">
+    <figure ref="trainLane" class="train-lane" :class="{ 'details-left': detailsLeft, compact: !!confirmedPositions }" :style="{ '--line-color': lineColor }">
       <StationNameBadge v-if="!hideTerminals" :name="firstTerminal" :line-id="platform.lineId" :line-colors="lineColors" />
       <span v-if="!hideTerminals" class="continuation" aria-hidden="true"><i></i><i></i><i></i></span>
-      <svg class="platform-train" role="group" :aria-label="trainLabel" :viewBox="`0 0 184 ${trainHeight}`">
+      <svg class="platform-train" role="group" :aria-label="trainLabel" :viewBox="`0 0 ${diagramWidth} ${trainHeight}`">
         <g v-for="(carriage, index) in carriages" :key="carriage.number" class="carriage"
-          :transform="confirmedPositions ? (detailsLeft ? `translate(180.6 ${carriage.top}) scale(-.55 1)` : `translate(3.4 ${carriage.top}) scale(.55 1)`) : `translate(0 ${carriage.top})`">
+          :transform="confirmedPositions ? (detailsLeft ? `translate(${diagramWidth - 3.4} ${carriage.top}) scale(-.55 1)` : `translate(3.4 ${carriage.top}) scale(.55 1)`) : `translate(0 ${carriage.top})`">
           <path v-if="index < carriages.length - 1" class="coupling" :d="`M52 ${carriage.height - 2}v${gap + 4}`" />
           <g v-if="carriage.front" class="cab" :transform="frontAtBottom ? `translate(0 ${carriage.height}) scale(1 -1)` : undefined">
             <path class="carriage-body" :d="`M16 40Q16 28 28 22L67 3Q86 -3 88 15V${carriage.height - 8}
@@ -251,10 +287,10 @@ async function cancelDoorSelection() {
               class="door-number" x="60.5" y="7" dominant-baseline="central" text-anchor="middle" aria-hidden="true">{{ number.format(door) }}</text>
           </g>
         </g>
-        <g v-for="{ key, entries, doorY, top, height } in positionLabels" :key="key">
-            <path class="door-connector" :d="detailsLeft ? `M132 ${doorY}H128L124 ${top + recordHeight / 2}H122` : confirmedPositions ? `M52 ${doorY}H56L60 ${top + recordHeight / 2}H62` : `M88 ${doorY}H92L99 ${top + recordHeight / 2}H101`" />
-            <foreignObject :x="detailsLeft ? 1 : confirmedPositions ? 62 : 101" :y="top" :width="confirmedPositions ? 121 : 82" :height="height">
-              <div xmlns="http://www.w3.org/1999/xhtml" class="door-records" dir="rtl">
+        <g v-for="{ key, entries, doorY, top, height, anchorY } in positionLabels" :key="key">
+            <path class="door-connector" :d="connector(doorY, anchorY)" />
+            <foreignObject :x="detailsLeft ? 1 : confirmedPositions ? 62 : 101" :y="top" :width="labelWidth" :height="height">
+              <div xmlns="http://www.w3.org/1999/xhtml" class="door-records" :data-label-key="key" dir="rtl">
                 <div v-for="record in entries" :key="record.mainId ?? record.targetId ?? 'exit'" class="door-record" :class="{ pending: !record.confirmed }" :style="{ borderColor: destinationColor(record) }"
                   :role="!record.confirmed ? 'button' : undefined" :tabindex="!record.confirmed ? 0 : undefined"
                   @click="!record.confirmed && reviewDoor(key)" @keydown.enter.prevent="!record.confirmed && reviewDoor(key)"
@@ -319,9 +355,11 @@ async function cancelDoorSelection() {
 .own-entry-votes .review-vote:disabled { background: #666f73; color: #d3d7d9; opacity: 1; cursor: default; }
 .door-badges { display: flex; gap: 2px; }
 .door-badges img { width: 10px; height: 10px; }
-.compact .door-record { display: flex; flex-direction: column; gap: 5px; width: 100%; height: auto; padding: 4px; font-size: 22px; line-height: 28px; text-align: left; }
-.compact .door-record strong { width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.compact .door-badges { gap: 3px; justify-content: flex-end; }
+.compact .door-records { grid-template-columns: minmax(0, 1fr); }
+.compact .door-record { display: flex; flex-direction: column; gap: 5px; height: auto; padding: 4px; border-width: 2px; font-size: 20px; line-height: 26px; }
+.compact .door-record strong { text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.compact .door-badges { direction: ltr; flex-wrap: wrap; gap: 3px; justify-content: flex-start; }
+.compact .door-badges:empty { display: none; }
 .compact .door-badges img { width: 26px; height: 26px; }
 .coupling { stroke: var(--muted); stroke-width: 4; }
 .carriage-body { fill: var(--surface); stroke: var(--line-color); stroke-width: 2.5; }
