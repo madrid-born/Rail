@@ -168,6 +168,16 @@ export function initializeAuth(): Promise<void> {
   return initialization;
 }
 
+export async function ensureSignedIn() {
+  await initializeAuth();
+  if (!session) return false;
+  try {
+    if (Date.now() >= expiresAt - 60_000) await refresh();
+    if (session && !user.value) await loadUser();
+  } catch { /* A transient refresh failure can leave a valid token. */ }
+  return Boolean(session && user.value && accessToken && Date.now() < expiresAt);
+}
+
 export async function resumeAuth() {
   await initializeAuth();
   if (!session) return;

@@ -43,5 +43,7 @@ public sealed class StationEntrance
     [Precision(10, 7)] public decimal? Longitude { get; set; }
     public bool? EscalatorUp { get; set; }
     public bool? EscalatorDown { get; set; }
+    public bool Elavator { get; set; }
+    public bool Stairs { get; set; }
     public Station Station { get; set; } = null!;
 }

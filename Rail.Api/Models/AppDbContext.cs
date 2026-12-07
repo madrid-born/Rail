@@ -7,12 +7,18 @@ namespace Rail.Api.Models;
 public partial class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<ApplicationUser, IdentityRole, string>(options)
 {
     public DbSet<Holiday> Holidays => Set<Holiday>();
+    public DbSet<RemainingStation> RemainingStations => Set<RemainingStation>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         ConfigureMetro(builder);
         ConfigureAppNotices(builder);
+        builder.Entity<RemainingStation>(station =>
+        {
+            station.ToTable("RemainingStations", "COLLABORATION", table => table.ExcludeFromMigrations());
+            station.HasAlternateKey(x => x.StationId).HasName("UQ_RemainingStations_StationId");
+        });
         builder.Entity<Holiday>(holiday =>
         {
             holiday.ToTable("Holidays", "app");

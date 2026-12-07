@@ -23,6 +23,13 @@ const error = ref('');
 const notice = ref('');
 let controller: AbortController | undefined;
 const title = computed(() => recovering.value ? 'بازیابی رمز عبور' : registering.value ? 'ساخت حساب' : 'ورود به حساب');
+const returnTo = computed(() => {
+  const path = route.query.returnTo;
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return;
+  const destination = router.resolve(path);
+  if (destination.meta.requiresSignIn) return destination.fullPath;
+});
+const authQuery = computed(() => returnTo.value ? { returnTo: returnTo.value } : {});
 const factors = () => recoveryCode.value ? { twoFactorRecoveryCode: twoFactorCode.value.trim() }
   : { twoFactorCode: twoFactorCode.value.trim() || undefined };
 
@@ -56,7 +63,7 @@ async function submit() {
       const factor = factors();
       await login(email.value.trim(), password.value, factor.twoFactorCode, factor.twoFactorRecoveryCode);
       password.value = '';
-      await router.replace('/settings');
+      await router.replace(returnTo.value ?? '/settings');
     }
   } catch (cause) { error.value = cause instanceof Error ? cause.message : 'ارتباط با سرور برقرار نشد.'; }
   finally { busy.value = false; }
@@ -77,7 +84,7 @@ async function google() {
   controller = new AbortController();
   try {
     await googleLogin(controller.signal, factors, false, () => { needsTwoFactor.value = true; });
-    await router.replace('/settings');
+    await router.replace(returnTo.value ?? '/settings');
   } catch (cause) {
     if (!(cause instanceof DOMException && cause.name === 'AbortError'))
       error.value = cause instanceof Error ? cause.message : 'ورود با گوگل انجام نشد.';
@@ -89,11 +96,14 @@ async function google() {
   <div class="auth-page">
     <PageHeading :title="title" description="حساب شما، همراه شما در ریل" />
     <section class="card auth-card" :aria-label="title">
-      <template v-if="user">
+      <template v-if="user && !returnTo">
         <h2>شما وارد حساب شده‌اید</h2>
         <RouterLink to="/settings" class="button">رفتن به تنظیمات</RouterLink>
       </template>
       <template v-else>
+        <p v-if="returnTo && !registering && !recovering" class="auth-notice" role="status">
+          برای استفاده از این قابلیت، باید وارد حساب کاربری خود شوید.
+        </p>
         <form @submit.prevent="submit">
           <fieldset :disabled="busy || googleBusy">
             <label for="account-email">ایمیل</label>
@@ -128,7 +138,7 @@ async function google() {
             <label class="checkbox-label"><input v-model="recoveryCode" type="checkbox">استفاده از کد بازیابی</label>
             <p v-if="needsTwoFactor" role="status">کد را وارد کنید؛ ورود با گوگل خودکار ادامه می‌یابد.</p>
           </details>
-          <RouterLink v-if="!registering && !recovering" to="/recover" class="auth-link">رمز عبور را فراموش کرده‌اید؟</RouterLink>
+          <RouterLink v-if="!registering && !recovering" :to="{ name: 'recover', query: authQuery }" class="auth-link">رمز عبور را فراموش کرده‌اید؟</RouterLink>
         </template>
         <p v-if="error" class="auth-error" role="alert">{{ error }}</p>
         <p v-if="notice" class="auth-notice" role="status">{{ notice }}</p>
@@ -143,7 +153,7 @@ async function google() {
         </template>
         <p class="auth-switch">
           {{ registering ? 'حساب دارید؟' : recovering ? 'رمز عبور را به یاد آوردید؟' : 'حساب ندارید؟' }}
-          <RouterLink :to="registering || recovering ? '/login' : '/register'">{{ registering || recovering ? 'ورود' : 'ساخت حساب' }}</RouterLink>
+          <RouterLink :to="{ name: registering || recovering ? 'login' : 'register', query: authQuery }">{{ registering || recovering ? 'ورود' : 'ساخت حساب' }}</RouterLink>
         </p>
       </template>
     </section>

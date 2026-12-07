@@ -17,6 +17,7 @@ export interface StationPageData {
   stations: Station[];
   board: StationBoard | null;
   boardUnavailable: boolean;
+  needsContribution: boolean;
   lineColors?: Record<string, string>;
 }
 

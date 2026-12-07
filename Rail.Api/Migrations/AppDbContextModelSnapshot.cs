@@ -398,11 +398,21 @@ namespace Rail.Api.Migrations
                     b.Property<int>("BoardingPositionId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("Elavator")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<bool?>("EscalatorIn")
                         .HasColumnType("bit");
 
                     b.Property<bool?>("EscalatorOut")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("Stairs")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<int?>("ToRouteTrainConfigurationId")
                         .HasColumnType("int");
@@ -988,6 +998,9 @@ namespace Rail.Api.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<bool>("Elavator")
+                        .HasColumnType("bit");
+
                     b.Property<bool?>("EscalatorDown")
                         .HasColumnType("bit");
 
@@ -1001,6 +1014,9 @@ namespace Rail.Api.Migrations
                     b.Property<decimal?>("Longitude")
                         .HasPrecision(10, 7)
                         .HasColumnType("decimal(10,7)");
+
+                    b.Property<bool>("Stairs")
+                        .HasColumnType("bit");
 
                     b.Property<string>("StationId")
                         .IsRequired()
@@ -1235,6 +1251,28 @@ namespace Rail.Api.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Trips", "Metro", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.RemainingStation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("StationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("StationId")
+                        .HasName("UQ_RemainingStations_StationId");
+
+                    b.ToTable("RemainingStations", "COLLABORATION", t =>
                         {
                             t.ExcludeFromMigrations();
                         });

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { RouterLink, useRoute } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import EmptyState from '../components/EmptyState.vue';
 import StationNeighborhood from '../components/StationNeighborhood.vue';
 import TrainJourney from '../components/TrainJourney.vue';
+import StationPlatformDiagrams from '../components/StationPlatformDiagrams.vue';
 import { timeLabel, tripKey } from '../services/stationBoard';
 import type { BoardTrip } from '../services/stationBoard';
 import { useStationPage } from '../services/stationPage';
@@ -57,6 +58,12 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
   <EmptyState v-else-if="!station" icon="stations" title="ایستگاه پیدا نشد" description="از فهرست ایستگاه‌ها یک ایستگاه را انتخاب کنید." />
   <template v-else>
     <PageHeading :title="station.nameFa" :description="station.nameEn" :color="lineColor" />
+    <section v-if="page?.needsContribution" class="card contribution" aria-labelledby="contribution-title">
+      <h2 id="contribution-title">در ثبت اطلاعات این ایستگاه به کمک شما نیاز داریم</h2>
+      <RouterLink class="button" :to="{ name: 'station-contribution', params: { stationId } }">
+        ثبت اطلاعات و دریافت امتیاز
+      </RouterLink>
+    </section>
     <section class="card nearby" :class="{ entering }" :style="{ '--line-color': lineColor }" :aria-busy="loading" aria-labelledby="nearby-title">
       <h2 id="nearby-title" aria-live="polite">{{ selectedLine?.nameFa }} · ایستگاه‌های اطراف</h2>
       <div v-if="switchableLines.length" class="line-picker">
@@ -93,6 +100,7 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
     <TrainJourney :trip="selectedTrain" :at="board?.requestedAt" :route="routes.find(item => item.id === selectedTrain?.routeId)"
       :station-id="stationId" :stations="stations" :lines="availableLines" :line-colors="page?.lineColors"
       :stale="boardFailed" @close="selectedTrainKey = undefined" />
+    <StationPlatformDiagrams :key="stationId" :station-id="stationId" :line-id="selectedLineId" />
     <section class="card details" :class="info?.infrastructureStatus === 'operational' ? 'available' : 'unavailable'" aria-labelledby="details-title">
       <h2 id="details-title">دربارهٔ ایستگاه</h2>
       <dl>
@@ -127,6 +135,9 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
 </template>
 
 <style scoped>
+.contribution { display: grid; justify-items: start; margin-block-end: 22px; }
+.contribution h2 { font-size: 17px; margin: 0; }
+.contribution .button { justify-self: center; text-align: center; }
 .line-picker { display: grid; gap: 14px; margin-block: 12px 20px; }
 .line-switch { display: flex; width: 100%; align-items: center; justify-content: center; text-align: center; min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px; font-weight: 600; }
 .line-switch:hover { filter: brightness(.95); }

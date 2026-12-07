@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -422,6 +424,127 @@ public class TimeTableCacheTests
         Assert.Equal<byte?>(1, page.SelectedLineId);
         Assert.Equal(1, page.Board!.LineId);
         Assert.NotEmpty(page.Board.Trips);
+    }
+
+    [Fact]
+    public async Task StationPageReadsContributionAvailabilityOutsideTheStationCache()
+    {
+        await using var app = new CacheApp();
+        await app.Seed(db =>
+        {
+            db.Stations.Add(new Station { Id = "101", NameFa = "ایستگاه", NameEn = "Station" });
+            db.RemainingStations.Add(new RemainingStation { StationId = 101 });
+        });
+        using var client = app.Client();
+        const string pagePath = "/api/stations/101/page";
+
+        var listed = (await client.GetFromJsonAsync<StationPageData>(pagePath))!;
+        Assert.True(listed.NeedsContribution);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.RemainingStations.Remove(await db.RemainingStations.SingleAsync());
+        await db.SaveChangesAsync();
+
+        var unlisted = (await client.GetFromJsonAsync<StationPageData>(pagePath))!;
+        Assert.False(unlisted.NeedsContribution);
+    }
+
+    [Fact]
+    public async Task StationContributionsDistinguishesUnlistedStationsFromUnknownStations()
+    {
+        await using var app = new CacheApp();
+        await app.Seed(db =>
+        {
+            db.StationRecords.AddRange(
+                new StationRecord { Id = 101, NameFa = "ایستگاه اول", NameEn = "First station" },
+                new StationRecord { Id = 102, NameFa = "ایستگاه دوم", NameEn = "Second station" });
+            db.RemainingStations.Add(new RemainingStation { StationId = 101 });
+            db.Stations.Add(new Station { Id = "101", NameFa = "ایستگاه اول", NameEn = "First station" });
+            db.MetroLines.AddRange(
+                new MetroLine { Id = 3, NameFa = "خط ۳", NameEn = "Line 3", Color = "#3388aa" },
+                new MetroLine { Id = 4, NameFa = "خط ۴", NameEn = "Line 4", Color = "#ffff00" });
+            db.StationLines.AddRange(
+                new StationLine { StationId = "101", LineId = 1, IsOperational = true },
+                new StationLine { StationId = "101", LineId = 3, IsOperational = true },
+                new StationLine { StationId = "101", LineId = 4, IsOperational = false });
+        });
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var controller = new StationContributionsController(db, users);
+
+        var listed = await controller.Get(101, default);
+        Assert.Equal("ایستگاه اول", listed.Value?.StationNameFa);
+        Assert.Equal(new[] { "#112233", "#3388aa" }, listed.Value!.LineColors.Values);
+
+        var unlisted = Assert.IsType<NotFoundObjectResult>((await controller.Get(102, default)).Result);
+        Assert.Equal("station_not_open_for_contributions", JsonSerializer.SerializeToElement(unlisted.Value).GetProperty("code").GetString());
+
+        Assert.IsType<NotFoundResult>((await controller.Get(103, default)).Result);
+    }
+
+    [Fact]
+    public async Task PlatformContributionsUseOperatingDirectionsAndKeepTheirConfigurationIds()
+    {
+        await using var app = new CacheApp();
+        await app.Seed(db =>
+        {
+            db.StationRecords.Add(new StationRecord { Id = 101, NameFa = "شهید حقانی", NameEn = "Shahid Haghani" });
+            db.RemainingStations.Add(new RemainingStation { StationId = 101 });
+            db.Stations.AddRange(
+                new Station { Id = "101", NameFa = "شهید حقانی", NameEn = "Shahid Haghani" },
+                new Station { Id = "102", NameFa = "تجریش", NameEn = "Tajrish" },
+                new Station { Id = "103", NameFa = "زعفرانیه", NameEn = "Zafaraniyeh", IsOperational = false },
+                new Station { Id = "104", NameFa = "کهریزک", NameEn = "Kahrizak" });
+            db.MetroLines.Add(new MetroLine { Id = 9, NameFa = "خط ۹", NameEn = "Line 9", Color = "#b01f7c", IsOperational = false });
+            db.StationLines.AddRange(new[] { "101", "102", "104" }.Select(id => new StationLine { StationId = id, LineId = 1, IsOperational = true }));
+            db.StationLines.AddRange(new[] { "101", "104" }.Select(id => new StationLine { StationId = id, LineId = 9, IsOperational = true }));
+            db.MetroRoutes.AddRange(new MetroRoute { Id = "10", LineId = 1 },
+                new MetroRoute { Id = "11", LineId = 1 }, new MetroRoute { Id = "12", LineId = 9 });
+            db.RouteStops.AddRange(
+                new RouteStop { RouteId = "10", StationId = "103", Sequence = 1, IsOperational = false },
+                new RouteStop { RouteId = "10", StationId = "102", Sequence = 2 },
+                new RouteStop { RouteId = "10", StationId = "101", Sequence = 3 },
+                new RouteStop { RouteId = "10", StationId = "104", Sequence = 4 },
+                new RouteStop { RouteId = "11", StationId = "101", Sequence = 1, IsOperational = false },
+                new RouteStop { RouteId = "11", StationId = "104", Sequence = 2 },
+                new RouteStop { RouteId = "12", StationId = "101", Sequence = 1 },
+                new RouteStop { RouteId = "12", StationId = "104", Sequence = 2 });
+            db.RouteTrainConfigurations.AddRange(
+                new RouteTrainConfiguration { Id = 10, RouteId = 10, DirectionStationId = 103, CarriageCount = 9, DoorsPerCarriage = 4 },
+                new RouteTrainConfiguration { Id = 11, RouteId = 10, DirectionStationId = 104, CarriageCount = 8, DoorsPerCarriage = 3 },
+                new RouteTrainConfiguration { Id = 12, RouteId = 11, DirectionStationId = 104 },
+                new RouteTrainConfiguration { Id = 13, RouteId = 12, DirectionStationId = 104 },
+                new RouteTrainConfiguration { Id = 14, RouteId = 10, DirectionStationId = 101 });
+        });
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var controller = new StationContributionsController(db, scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
+
+        var options = (await controller.Get(101, default)).Value!;
+
+        Assert.Equal(new[] { (10, "تجریش"), (11, "کهریزک") },
+            options.Platforms.OrderBy(option => option.Id).Select(option => (option.Id, option.DirectionNameFa)));
+        Assert.Equal(new[] { ("کهریزک", false, (short)9, (short?)4), ("تجریش", true, (short)8, (short?)3) },
+            options.Platforms.OrderBy(option => option.Id)
+                .Select(option => (option.OriginNameFa, option.TowardHigherSequence, option.CarriageCount, option.DoorsPerCarriage)));
+        Assert.Equal("#112233", Assert.Single(options.LineColors).Value);
+        Assert.All(options.Platforms, option =>
+        {
+            Assert.Equal(10, option.RouteId);
+            Assert.Equal("#112233", option.LineColor);
+        });
+    }
+
+    [Theory]
+    [InlineData("\"12\"")]
+    [InlineData("12.5")]
+    [InlineData("2147483648")]
+    public void EntranceContributionRejectsNonIntegerJsonNumbers(string number)
+    {
+        var json = $$"""{"latitude":35.71,"longitude":51.42,"number":{{number}}}""";
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<EntranceContribution>(json, JsonSerializerOptions.Web));
     }
 
     [Fact]

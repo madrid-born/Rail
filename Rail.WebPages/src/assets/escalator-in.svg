@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Escalator in</title>
+  <rect width="64" height="64" rx="8" fill="#C73445" />
+  <g fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13 46h7a6 6 0 0 0 4.2-1.8L43 25h7a4 4 0 0 0 0-8h-9a6 6 0 0 0-4.2 1.8L18 38h-5a4 4 0 0 0 0 8Z" />
+  </g>
+</svg>

@@ -10,11 +10,12 @@ import SavedPage from './pages/SavedPage.vue';
 import SettingsPage from './pages/SettingsPage.vue';
 import AuthPage from './pages/AuthPage.vue';
 import TripPage from './pages/TripPage.vue';
-import { initializeAuth, useAuth } from './services/auth';
+import { ensureSignedIn, initializeAuth, useAuth } from './services/auth';
 
 declare module 'vue-router' {
   interface RouteMeta {
     backFallback?: PageName;
+    requiresSignIn?: boolean;
   }
 }
 
@@ -31,6 +32,15 @@ export const router = createRouter({
     { path: '/', redirect: '/map' },
     { path: '/trip/new', name: 'new-trip', component: TripPage, meta: { title: 'سفر جدید' } },
     { path: '/stations/:stationId', name: 'specific-station', component: SpecificStationPage, meta: { title: 'جزئیات ایستگاه', backFallback: 'stations' } },
+    { path: '/stations/:stationId/contribute', name: 'station-contribution', component: () => import('./pages/StationContributionPage.vue'),
+      meta: { title: 'همکاری در تکمیل داده‌های ایستگاه', backFallback: 'stations', requiresSignIn: true } },
+    { path: '/stations/:stationId/contribute/platform', name: 'station-contribution-platform', component: () => import('./pages/StationContributionPage.vue'),
+      meta: { title: 'اطلاعات سکو', backFallback: 'stations', requiresSignIn: true } },
+    { path: '/stations/:stationId/contribute/platform/:configurationId(\\d+)', name: 'station-contribution-configuration',
+      component: () => import('./pages/StationContributionPage.vue'),
+      meta: { title: 'اطلاعات سکو', backFallback: 'stations', requiresSignIn: true } },
+    { path: '/stations/:stationId/contribute/entrance', name: 'station-contribution-entrance', component: () => import('./pages/StationContributionPage.vue'),
+      meta: { title: 'اطلاعات ورودی', backFallback: 'stations', requiresSignIn: true } },
     { path: '/stations/routes/:routeId/today', name: 'route-today-trains', props: true,
       component: () => import('./pages/RouteTodayTrainsPage.vue'), meta: { title: 'قطارهای امروز', backFallback: 'stations' } },
     { path: '/login', name: 'login', component: AuthPage, meta: { title: 'ورود', backFallback: 'settings' } },
@@ -47,6 +57,9 @@ export const router = createRouter({
 });
 
 router.beforeEach(async to => {
+  if (to.meta.requiresSignIn && !await ensureSignedIn()) {
+    return { name: 'login', query: { returnTo: to.fullPath } };
+  }
   if (to.name !== 'admin') return;
   await initializeAuth();
   if (!useAuth().isAdmin.value) return { name: 'settings', replace: true };

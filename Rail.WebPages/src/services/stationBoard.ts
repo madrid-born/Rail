@@ -37,9 +37,9 @@ export function stationDirections(route: MetroRoute, stations: Map<string, Stati
       return [{ arrival, trip, destination: journey[journey.length - 1]!.stationId }];
     }).sort((a, b) => Date.parse(a.arrival.arrivalAt) - Date.parse(b.arrival.arrivalAt));
     const next = candidates[0];
+    const terminal = direction === 'forward' ? operating.at(-1) ?? stops.at(-1) : operating[0] ?? stops[0];
     return { direction, label: direction === 'forward' ? '↓' : '↑',
-      id: next?.destination ?? (direction === 'forward' ? operating[operating.length - 1] ?? stops[stops.length - 1] : operating[0] ?? stops[0])?.stationId,
-      next: next?.arrival, trip: next?.trip };
+      terminalId: terminal?.stationId, nextDestinationId: next?.destination, next: next?.arrival, trip: next?.trip };
   });
 }
 export const tripKey = (trip: Pick<BoardTrip, 'id' | 'serviceDate'>) => `${trip.id}:${trip.serviceDate}`;

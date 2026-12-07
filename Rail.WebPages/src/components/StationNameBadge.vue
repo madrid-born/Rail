@@ -5,7 +5,7 @@ import { metroLineColors, stationLabelLineIds } from '../services/metroGraph';
 import { loadMetroLineColors, useNetworkCache } from '../services/network';
 import type { MetroLine, Station } from '../services/network';
 
-const props = defineProps<{ name: string; station?: Station; lineId: number;
+const props = defineProps<{ name: string; station?: Station; lineId?: number; lineIds?: number[];
   lines?: MetroLine[]; lineColors?: Record<string, string> }>();
 const { snapshot } = useNetworkCache();
 const fallbackLines = shallowRef<Pick<MetroLine, 'id' | 'color'>[]>([]);
@@ -13,7 +13,8 @@ const colors = computed(() => metroLineColors([
   ...fallbackLines.value, ...(snapshot.value?.data.lines ?? []), ...(props.lines ?? []),
   ...Object.entries(props.lineColors ?? {}).map(([id, color]) => ({ id: Number(id), color })),
 ]));
-const lineIds = computed(() => props.station?.lines.length ? stationLabelLineIds(props.station) : [props.lineId]);
+const lineIds = computed(() => props.lineIds ?? (props.station?.lines.length
+  ? stationLabelLineIds(props.station) : props.lineId === undefined ? [] : [props.lineId]));
 const missingColors = computed(() => lineIds.value.some(id => !colors.value.has(id)));
 watch([() => props.station?.id, () => props.lineId, missingColors], async ([, , missing]) => {
   if (!missing) return;
@@ -21,7 +22,10 @@ watch([() => props.station?.id, () => props.lineId, missingColors], async ([, , 
   catch { /* Keep outlines rendered with the available colors. */ }
 }, { immediate: true });
 
-const border = computed(() => stationBorderStyle([...new Set(lineIds.value.map(id => colors.value.get(id) ?? '#00636a'))]));
+const border = computed(() => {
+  const outlineColors = [...new Set(lineIds.value.map(id => colors.value.get(id) ?? '#00636a'))];
+  return stationBorderStyle(outlineColors.length ? outlineColors : ['#00636a']);
+});
 </script>
 
 <template>

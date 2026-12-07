@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
@@ -51,8 +52,10 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
             try { board = await timetable.BuildStationAsync(stationId, selected, TehranTime.Convert(clock.GetUtcNow()), cancellationToken); }
             catch (HolidayCalendarException) { boardUnavailable = true; }
         }
+        var needsContribution = int.TryParse(context.Station.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var metroStationId)
+            && await db.RemainingStations.AnyAsync(station => station.StationId == metroStationId, cancellationToken);
         return new StationPageData(context.Station, selectedLine, context.Lines, context.Routes, context.Stations, board, boardUnavailable,
-            context.LineColors);
+            context.LineColors, needsContribution);
     }
 
     [HttpGet]
@@ -103,7 +106,7 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
                 s.Lines.OrderBy(l => l.LineId).Select(l => new StationLineInfo(l.LineId, l.IsOperational)).ToArray(),
                 s.Amenities.FirstOrDefault(),
                 s.Entrances.OrderBy(e => e.Code).Select(e => new EntranceInfo(e.Code,
-                    e.Latitude, e.Longitude, e.EscalatorUp, e.EscalatorDown)).ToArray()))
+                    e.Latitude, e.Longitude, e.EscalatorUp, e.EscalatorDown, e.Elavator, e.Stairs)).ToArray()))
             .SingleOrDefaultAsync(cancellationToken);
         return station is null ? NotFound() : new StationDetails(station.Id, station.NameFa, station.NameEn,
             station.Latitude, station.Longitude, station.InfrastructureStatus, station.Lines,
@@ -220,11 +223,12 @@ public sealed record StationLineInfo(byte LineId, bool IsOperational);
 public sealed record NearbyStation(StationSummary Station, double DistanceMeters);
 public sealed record AmenityInfo(AmenityType Type, bool? IsAvailable);
 public sealed record EntranceInfo(string Code, decimal? Latitude, decimal? Longitude,
-    bool? EscalatorUp, bool? EscalatorDown);
+    bool? EscalatorUp, bool? EscalatorDown, bool Elavator, bool Stairs);
 public sealed record StationDetails(string Id, string NameFa, string NameEn, decimal Latitude, decimal Longitude,
     string InfrastructureStatus, StationLineInfo[] Lines, AmenityInfo[] Amenities, EntranceInfo[] Entrances);
 public sealed record StationPageData(StationDetails Station, byte? SelectedLineId, LineInfo[] Lines,
-    RouteDetails[] Routes, CachedStation[] Stations, StationTrainBoard? Board, bool BoardUnavailable, Dictionary<byte, string> LineColors);
+    RouteDetails[] Routes, CachedStation[] Stations, StationTrainBoard? Board, bool BoardUnavailable,
+    Dictionary<byte, string> LineColors, bool NeedsContribution);
 public sealed record DepartureBoard(string StationId, DateOnly ServiceDate, string DayTypeCode, DepartureInfo[] Departures);
 public sealed record DepartureInfo(long TripId, string RouteId, byte LineId, string DirectionStationId,
     string DirectionNameFa, string DirectionNameEn, string DestinationStationId, bool IsExpress, TimeOnly DepartureTime,

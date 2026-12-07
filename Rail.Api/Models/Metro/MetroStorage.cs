@@ -97,4 +97,6 @@ public sealed class BoardingPositionDestination
     public int? ToRouteTrainConfigurationId { get; set; }
     public bool? EscalatorIn { get; set; }
     public bool? EscalatorOut { get; set; }
+    public bool Elavator { get; set; }
+    public bool Stairs { get; set; }
 }

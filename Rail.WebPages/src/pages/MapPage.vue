@@ -265,7 +265,7 @@ async function initializeMap() {
     const [{ sdk, createMapStyle, mapBounds }, { createLocationControl }] = await Promise.all([
       import('../services/map'), import('../services/mapLocation'),
     ]);
-    const style = await createMapStyle();
+    const style = await createMapStyle({ useNetworkStationLabels: true });
     if (disposed || currentAttempt !== attempt || !container.value) return;
     map = new sdk.Map({ container: container.value, maxBounds: mapBounds,
       style,

@@ -27,8 +27,8 @@ const isInterchange = (id: string) => (props.stations.get(id)?.lines
   .filter(line => preferences.value.showUnbuiltStations || line.isOperational).length ?? 0) > 1;
 const directions = computed(() => stationDirections(props.route, props.stations, props.board));
 const terminals = computed(() => {
-  const [down, up] = stationDirections(props.route, props.stations);
-  return { top: up?.id, bottom: down?.id };
+  const [down, up] = directions.value;
+  return { top: up?.terminalId, bottom: down?.terminalId };
 });
 const terminalIsVisible = (id: string) => window.value.stops.some(stop => stop.stationId === id);
 const activeTrips = computed(() => (props.board?.trips ?? []).filter(trip => trip.routeId === props.route.id && trip.position !== null));
@@ -46,7 +46,8 @@ const trainGroups = computed(() => {
   return directions.value.map(direction => {
     const trains = journeys.filter(journey => journey.direction === direction.direction);
     const destinations = [...new Set(trains.map(train => name(train.destination)))];
-    return { ...direction, trains, heading: destinations.length ? destinations.join(' / ') : direction.id ? name(direction.id) : '—' };
+    return { ...direction, trains, heading: destinations.length ? destinations.join(' / ')
+      : direction.terminalId ? name(direction.terminalId) : '—' };
   });
 });
 const markers = computed(() => activeTrips.value.flatMap(trip => {
@@ -65,13 +66,14 @@ const markers = computed(() => activeTrips.value.flatMap(trip => {
     <section v-for="direction in directions" :key="direction.direction" class="arrival-card" :data-direction="direction.direction">
       <h4>
         {{ direction.label }} به سمت
-        <StationNameBadge v-if="direction.id" :name="name(direction.id)" :station="stations.get(direction.id)"
+        <StationNameBadge v-if="direction.terminalId" :name="name(direction.terminalId)" :station="stations.get(direction.terminalId)"
           :line-id="route.lineId" :lines="lines" :line-colors="lineColors" />
         <template v-else>—</template>
       </h4>
       <template v-if="board && !pending">
         <button v-if="direction.next && direction.trip" type="button" class="next-train" @click="emit('selectTrain', direction.trip)">
           <strong>{{ arrivalLabel(direction.next.arrivalAt, board.requestedAt, direction.next.departureAt) }}</strong>
+          <span v-if="direction.nextDestinationId && direction.nextDestinationId !== direction.terminalId">این قطار تا {{ name(direction.nextDestinationId) }} می‌رود</span>
           <span>ورود {{ timeLabel(direction.next.arrivalAt) }} · جزئیات قطار</span>
         </button>
         <p v-else>در ۲۴ ساعت آینده قطاری برای این جهت ثبت نشده است.</p>

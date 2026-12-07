@@ -25,6 +25,11 @@ public partial class AppDbContext
         builder.Entity<RouteTrainConfiguration>().ToTable("RouteTrainConfigurations", MetroSchema, table => table.ExcludeFromMigrations());
         builder.Entity<BoardingPosition>().ToTable("BoardingPositions", MetroSchema, table => table.ExcludeFromMigrations())
             .HasMany(position => position.Destinations).WithOne().HasForeignKey(destination => destination.BoardingPositionId);
-        builder.Entity<BoardingPositionDestination>().ToTable("BoardingPositionDestinations", MetroSchema, table => table.ExcludeFromMigrations());
+        builder.Entity<BoardingPositionDestination>(destination =>
+        {
+            destination.ToTable("BoardingPositionDestinations", MetroSchema, table => table.ExcludeFromMigrations());
+            destination.Property(x => x.Elavator).HasDefaultValue(false);
+            destination.Property(x => x.Stairs).HasDefaultValue(false);
+        });
     }
 }
