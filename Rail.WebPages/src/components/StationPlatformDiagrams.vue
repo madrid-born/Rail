@@ -36,7 +36,8 @@ watch([() => props.stationId, retry], async ([id], _, onCleanup) => {
 </script>
 
 <template>
-  <section v-if="groups.length || failed" class="card station-platforms" aria-label="راهنمای درهای قطار">
+  <section v-if="groups.length || failed" class="card station-platforms" aria-labelledby="station-platforms-title">
+    <h2 id="station-platforms-title">راهنمای درهای قطار</h2>
     <p v-if="failed" role="status">راهنمای درهای قطار دریافت نشد. <button class="text-button" type="button" @click="retry++">تلاش دوباره</button></p>
     <div v-for="group in groups" :key="group.id" class="route-pair" :style="{ '--line-color': group.platforms[0]!.platform.lineColor }">
       <div class="shared-endpoint">

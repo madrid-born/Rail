@@ -104,12 +104,13 @@ function destinationColor(record: DoorAccess) {
   const color = props.transferPlatforms.find(platform => platform.id === record.targetId)?.lineColor;
   return color && /^#[\da-f]{6}$/i.test(color) ? color : lineColor.value;
 }
+const carriageNumberX = computed(() => props.confirmedPositions ? 44 : 28);
 function carriageNumberY(carriage: { height: number; front: boolean }) {
   const cabOffset = props.confirmedPositions && carriage.front ? cabLength / 2 * (frontAtBottom.value ? -1 : 1) : 0;
   return carriage.height / 2 + cabOffset;
 }
 const doors = computed(() => props.platform.doorsPerCarriage ?? 0);
-const carriageHeight = computed(() => props.confirmedPositions ? Math.max(168, (doors.value * 12 + 20) * 3) : Math.max(108, doors.value * 23 + 20));
+const carriageHeight = computed(() => props.confirmedPositions ? Math.max(84, (doors.value * 12 + 20) * 1.5) : Math.max(108, doors.value * 23 + 20));
 const recordHeight = computed(() => props.confirmedPositions ? 94 : 26);
 // Give extra width to the labels while keeping the train at the same scale on wider screens.
 const diagramWidth = computed(() => props.confirmedPositions
@@ -269,7 +270,7 @@ async function cancelDoorSelection() {
             <path class="windshield" d="M32 24L65 8V23Q65 33 55 33H32Z" />
           </g>
           <rect v-else class="carriage-body" x="16" y="2" width="72" :height="carriage.height - 4" rx="6" />
-          <text class="carriage-number" :x="confirmedPositions ? 52 : 28" :y="carriageNumberY(carriage)" :transform="confirmedPositions ? `translate(52 ${carriageNumberY(carriage)}) scale(${detailsLeft ? -1.818 : 1.818} 1) rotate(${frontAtBottom ? 90 : -90}) translate(-52 ${-carriageNumberY(carriage)})` : undefined" dominant-baseline="central" text-anchor="middle">
+          <text class="carriage-number" :x="carriageNumberX" :y="carriageNumberY(carriage)" :transform="confirmedPositions ? `translate(${carriageNumberX} ${carriageNumberY(carriage)}) scale(${detailsLeft ? -1.818 : 1.818} 1) rotate(${frontAtBottom ? 90 : -90}) translate(${-carriageNumberX} ${-carriageNumberY(carriage)})` : undefined" dominant-baseline="central" text-anchor="middle">
             {{ number.format(carriage.number) }}
           </text>
           <g v-for="{ door, y } in carriage.slots" :key="door" class="door-control"
@@ -282,13 +283,13 @@ async function cancelDoorSelection() {
             @click="selectDoor(carriage.number, door)" @keydown.enter.prevent="selectDoor(carriage.number, door)"
             @keydown.space.prevent="selectDoor(carriage.number, door)">
             <rect v-if="choosingDoor" class="door-hit" x="34" y="-4" width="53" height="22" />
-            <rect class="train-door" x="42" :y="confirmedPositions ? 3 : 0" width="37" :height="confirmedPositions ? 8 : 14" :rx="confirmedPositions ? 1 : 3" />
+            <rect class="train-door" x="42" :y="confirmedPositions ? 5 : 0" width="37" :height="confirmedPositions ? 4 : 14" :rx="confirmedPositions ? 1 : 3" />
             <text v-if="choosingDoor || (selectedDoor?.carriageNumber === carriage.number && selectedDoor.doorNumber === door)"
               class="door-number" x="60.5" y="7" dominant-baseline="central" text-anchor="middle" aria-hidden="true">{{ number.format(door) }}</text>
           </g>
         </g>
         <g v-for="{ key, entries, doorY, top, height, anchorY } in positionLabels" :key="key">
-            <path class="door-connector" :d="connector(doorY, anchorY)" />
+            <path class="door-connector" :d="connector(doorY, anchorY)" :style="{ stroke: destinationColor(entries[0]!) }" />
             <foreignObject :x="detailsLeft ? 1 : confirmedPositions ? 62 : 101" :y="top" :width="labelWidth" :height="height">
               <div xmlns="http://www.w3.org/1999/xhtml" class="door-records" :data-label-key="key" dir="rtl">
                 <div v-for="record in entries" :key="record.mainId ?? record.targetId ?? 'exit'" class="door-record" :class="{ pending: !record.confirmed }" :style="{ borderColor: destinationColor(record) }"
@@ -336,6 +337,7 @@ async function cancelDoorSelection() {
 .platform-train { display: block; grid-column: 1 / -1; width: 100%; height: auto; }
 .compact .platform-train { overflow: visible; }
 .door-connector { fill: none; stroke: var(--line-color); stroke-width: 1.4; }
+.compact .door-connector { stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .door-records { display: grid; gap: 2px; }
 .door-record { box-sizing: border-box; height: 26px; border: 1px solid var(--line-color); border-radius: 4px; background: var(--surface); padding: 2px 3px; font-size: 8px; line-height: 10px; }
 .door-record strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -356,7 +358,7 @@ async function cancelDoorSelection() {
 .door-badges { display: flex; gap: 2px; }
 .door-badges img { width: 10px; height: 10px; }
 .compact .door-records { grid-template-columns: minmax(0, 1fr); }
-.compact .door-record { display: flex; flex-direction: column; gap: 5px; height: auto; padding: 4px; border-width: 2px; font-size: 20px; line-height: 26px; }
+.compact .door-record { display: flex; flex-direction: column; gap: 5px; height: auto; padding: 4px; border-width: 4px; border-radius:10px;  font-size: 20px; line-height: 26px; }
 .compact .door-record strong { text-align: right; white-space: normal; overflow-wrap: anywhere; }
 .compact .door-badges { direction: ltr; flex-wrap: wrap; gap: 3px; justify-content: flex-start; }
 .compact .door-badges:empty { display: none; }
@@ -365,7 +367,7 @@ async function cancelDoorSelection() {
 .carriage-body { fill: var(--surface); stroke: var(--line-color); stroke-width: 2.5; }
 .windshield, .train-door { fill: var(--ink); }
 text { fill: var(--ink); font-size: 13px; font-weight: 650; }
-.compact .carriage-number { font-size: 24px; font-weight: 800; paint-order: stroke; stroke: var(--surface); stroke-width: 2px; }
+.compact .carriage-number { font-size: 24px; font-weight: 800; paint-order: stroke; stroke: #000; stroke-width: 5px; stroke-linejoin: round; }
 .door-hit { fill: transparent; }
 .door-available { cursor: pointer; }
 .door-available .train-door { fill: var(--teal); }

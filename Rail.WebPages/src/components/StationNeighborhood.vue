@@ -23,8 +23,6 @@ const routeIndices = computed(() => new Map([...props.route.stops].sort((a, b) =
   .map((stop, index) => [stop.stationId, index])));
 const visibleIndices = computed(() => window.value.stops.map(stop => routeIndices.value.get(stop.stationId)!));
 const name = (id: string) => props.stations.get(id)?.nameFa ?? id;
-const isInterchange = (id: string) => (props.stations.get(id)?.lines
-  .filter(line => preferences.value.showUnbuiltStations || line.isOperational).length ?? 0) > 1;
 const directions = computed(() => stationDirections(props.route, props.stations, props.board));
 const terminals = computed(() => {
   const [down, up] = directions.value;
@@ -98,7 +96,6 @@ const markers = computed(() => activeTrips.value.flatMap(trip => {
           <div class="stop-notes">
             <small v-if="stop.stationId === stationId">ایستگاه انتخاب‌شده</small>
             <small v-if="stop.status !== 'operational'">{{ stop.status === 'under_construction' ? 'در حال ساخت' : 'غیرفعال' }}</small>
-            <small v-if="isInterchange(stop.stationId)">ایستگاه تقاطعی</small>
           </div>
         </RouterLink>
       </li>

@@ -7,6 +7,7 @@ export interface PlatformContribution {
   directionNameFa: string;
   originNameFa: string;
   towardHigherSequence: boolean;
+  isArrival?: boolean;
   carriageCount: number;
   doorsPerCarriage: number | null;
 }

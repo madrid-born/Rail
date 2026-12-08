@@ -164,8 +164,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .station-lines { display: flex; flex-wrap: wrap; gap: 12px; }
 .station-lines span { border: 2px solid var(--border); border-radius: 10px; padding: 4px 10px; }
 .amenities, .entrances { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
-.amenities { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.amenities { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(100px, calc((100% - 12px) / 2))), 1fr)); }
 .amenities li, .entrances li { border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+.amenities li { overflow-wrap: anywhere; }
 .amenities span { display: block; font-size: 12px; color: var(--muted); }
 .available { border-color: #269554 !important; border-width: 2px !important; }
 .unavailable { border-color: #d14b4b !important; border-width: 2px !important; }

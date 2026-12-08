@@ -68,11 +68,13 @@ public sealed class StationContributionsController(AppDbContext db, UserManager<
             join boarding in boardingStops on route.Id equals boarding.RouteId
             join endpoint in db.RouteStops on new { RouteId = route.Id, StationId = configuration.DirectionStationId.ToString() }
                 equals new { endpoint.RouteId, endpoint.StationId }
-            where operatingLineIds.Contains(route.LineId) && endpoint.Sequence != boarding.Sequence
+            where operatingLineIds.Contains(route.LineId)
             let towardHigherSequence = endpoint.Sequence > boarding.Sequence
+                || (endpoint.Sequence == boarding.Sequence && operatingStops.Any(stop => stop.RouteId == route.Id
+                    && stop.Sequence < boarding.Sequence))
             let destinationName = operatingStops.Where(stop => stop.RouteId == route.Id && (towardHigherSequence
-                    ? stop.Sequence > boarding.Sequence && stop.Sequence <= endpoint.Sequence
-                    : stop.Sequence < boarding.Sequence && stop.Sequence >= endpoint.Sequence))
+                    ? stop.Sequence >= boarding.Sequence && stop.Sequence <= endpoint.Sequence
+                    : stop.Sequence <= boarding.Sequence && stop.Sequence >= endpoint.Sequence))
                 .OrderBy(stop => towardHigherSequence ? -stop.Sequence : stop.Sequence)
                 .Select(stop => stop.Station.NameFa).FirstOrDefault()
             let originName = operatingStops.Where(stop => stop.RouteId == route.Id)
@@ -83,13 +85,16 @@ public sealed class StationContributionsController(AppDbContext db, UserManager<
             {
                 configuration.Id, configuration.RouteId, route.LineId, LineName = route.Line.NameFa, DestinationName = destinationName,
                 OriginName = originName, TowardHigherSequence = towardHigherSequence,
+                IsArrival = !operatingStops.Any(stop => stop.RouteId == route.Id && (towardHigherSequence
+                    ? stop.Sequence > boarding.Sequence && stop.Sequence <= endpoint.Sequence
+                    : stop.Sequence < boarding.Sequence && stop.Sequence >= endpoint.Sequence)),
                 configuration.CarriageCount, configuration.DoorsPerCarriage,
             })
             .ToArrayAsync(cancellationToken);
         var platforms = configurations.Where(option => option.DestinationName is not null)
             .Select(option => new PlatformContributionOption(option.Id, option.RouteId, option.LineId, option.LineName,
                 lineColors[option.LineId], option.DestinationName!, option.OriginName ?? station.NameFa,
-                option.TowardHigherSequence, option.CarriageCount, option.DoorsPerCarriage)).ToArray();
+                option.TowardHigherSequence, option.CarriageCount, option.DoorsPerCarriage, option.IsArrival)).ToArray();
 
         return new StationContributionOptions(station.NameFa, station.Latitude, station.Longitude, lineColors, platforms);
     }
@@ -173,7 +178,7 @@ public sealed class StationContributionsController(AppDbContext db, UserManager<
                     return BadRequest(new { code = "invalid_boarding_position" });
 
                 if (request.Destinations.Any(destination => destination.ToTrainConfigurationId is int target
-                    && !options.Platforms.Any(option => option.Id == target && option.RouteId != platform.RouteId)))
+                    && !options.Platforms.Any(option => option.Id == target && option.RouteId != platform.RouteId && !option.IsArrival)))
                     return BadRequest(new { code = "invalid_boarding_destinations" });
 
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -358,7 +363,7 @@ public sealed class StationContributionsController(AppDbContext db, UserManager<
 public sealed record StationContributionOptions(string StationNameFa, decimal Latitude, decimal Longitude,
     Dictionary<byte, string> LineColors, PlatformContributionOption[] Platforms);
 public sealed record PlatformContributionOption(int Id, int RouteId, byte LineId, string LineNameFa, string LineColor, string DirectionNameFa,
-    string OriginNameFa, bool TowardHigherSequence, short CarriageCount, short? DoorsPerCarriage);
+    string OriginNameFa, bool TowardHigherSequence, short CarriageCount, short? DoorsPerCarriage, bool IsArrival);
 public sealed record BoardingPositionContribution(int CarriageNumber, int DoorNumber,
     [Required, MinLength(1)] BoardingDestinationContribution[] Destinations);
 public sealed record BoardingDestinationContribution(int? ToTrainConfigurationId, bool EscalatorIn, bool EscalatorOut, bool Stairs, bool Elevator);

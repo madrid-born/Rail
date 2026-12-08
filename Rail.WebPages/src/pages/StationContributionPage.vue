@@ -44,8 +44,8 @@ const stationLineIds = computed(() => Object.keys(stationLineColors.value).map(N
 const transferPlatforms = computed(() => {
   const current = configuration.value;
   if (!current) return [];
-  return options.value?.platforms.filter(platform => current.routeId !== undefined && platform.routeId !== undefined
-    ? platform.routeId !== current.routeId : platform.lineId !== current.lineId) ?? [];
+  return options.value?.platforms.filter(platform => !platform.isArrival && (current.routeId !== undefined && platform.routeId !== undefined
+    ? platform.routeId !== current.routeId : platform.lineId !== current.lineId)) ?? [];
 });
 const unavailable = ref(false);
 const failed = ref(false);
