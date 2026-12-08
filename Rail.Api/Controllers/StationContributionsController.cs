@@ -265,6 +265,27 @@ public sealed class StationContributionsController(AppDbContext db, UserManager<
 
     [HttpPut("platform/{configurationId:int}/positions/{mainId:int}/vote")]
     public async Task<IActionResult> Vote(int stationId, int configurationId, int mainId, PositionVote request, CancellationToken cancellationToken)
+        => await VoteOnSubmission(stationId, mainId, request, userId => $"""
+            SELECT m.Id AS Value FROM COLLABORATION.__Main__ m
+            JOIN COLLABORATION.BoardingPositionDestinations d ON m.TableName=N'BoardingPositionDestinations' AND m.IdInTable=d.Id
+            JOIN COLLABORATION.BoardingPositions p ON p.Id=d.BoardingPositionId
+            WHERE m.Id={mainId} AND m.IsRejected IS NULL AND m.UserId<>{userId}
+                AND p.StationId={stationId} AND p.TrainConfigurationId={configurationId}
+                AND NOT EXISTS (SELECT 1 FROM Metro.BoardingPositions c WHERE c.StationId=p.StationId
+                    AND c.TrainConfigurationId=p.TrainConfigurationId AND c.CarriageNumber=p.CarriageNumber AND c.DoorNumber=p.DoorNumber)
+            """, cancellationToken);
+
+    [HttpPut("entrances/{mainId:int}/vote")]
+    public async Task<IActionResult> VoteOnEntrance(int stationId, int mainId, PositionVote request, CancellationToken cancellationToken)
+        => await VoteOnSubmission(stationId, mainId, request, userId => $"""
+            SELECT m.Id AS Value FROM COLLABORATION.__Main__ m
+            JOIN COLLABORATION.StationEntrances e ON m.TableName=N'StationEntrances' AND m.IdInTable=e.Id
+            WHERE m.Id={mainId} AND e.StationId={stationId} AND m.UserId<>{userId}
+                AND m.IsRejected IS NULL AND m.AcceptanceDateTime IS NULL
+            """, cancellationToken);
+
+    private async Task<IActionResult> VoteOnSubmission(int stationId, int mainId, PositionVote request,
+        Func<Guid, FormattableString> eligibilityQuery, CancellationToken cancellationToken)
     {
         var user = await users.GetUserAsync(User);
         if (user is null || !Guid.TryParse(user.Id, out var userId)) return Unauthorized();
@@ -275,15 +296,7 @@ public sealed class StationContributionsController(AppDbContext db, UserManager<
                 SELECT StationId AS Value FROM COLLABORATION.RemainingStations WITH (UPDLOCK,HOLDLOCK) WHERE StationId={stationId}
                 """).AnyAsync(cancellationToken);
             if (!open) return StationNotOpen();
-            var eligible = await db.Database.SqlQuery<int>($"""
-                SELECT m.Id AS Value FROM COLLABORATION.__Main__ m
-                JOIN COLLABORATION.BoardingPositionDestinations d ON m.TableName=N'BoardingPositionDestinations' AND m.IdInTable=d.Id
-                JOIN COLLABORATION.BoardingPositions p ON p.Id=d.BoardingPositionId
-                WHERE m.Id={mainId} AND m.IsRejected IS NULL AND m.UserId<>{userId}
-                    AND p.StationId={stationId} AND p.TrainConfigurationId={configurationId}
-                    AND NOT EXISTS (SELECT 1 FROM Metro.BoardingPositions c WHERE c.StationId=p.StationId
-                        AND c.TrainConfigurationId=p.TrainConfigurationId AND c.CarriageNumber=p.CarriageNumber AND c.DoorNumber=p.DoorNumber)
-                """).AnyAsync(cancellationToken);
+            var eligible = await db.Database.SqlQuery<int>(eligibilityQuery(userId)).AnyAsync(cancellationToken);
             if (!eligible) return Conflict();
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE COLLABORATION.__UserAcceptance__ SET Accept={request.Accept} WHERE MainId={mainId} AND UserId={userId};
@@ -293,6 +306,20 @@ public sealed class StationContributionsController(AppDbContext db, UserManager<
             return NoContent();
         });
     }
+
+    [HttpGet("entrances")]
+    public async Task<PendingEntrance[]> PendingEntrances(int stationId, CancellationToken cancellationToken)
+        => await db.Database.SqlQuery<PendingEntrance>($"""
+            SELECT e.Id, m.Id AS MainId, TRY_CONVERT(int, e.Code) AS Number, e.Latitude, e.Longitude,
+                CAST(CASE WHEN m.IdentityUserId = {users.GetUserId(User)} THEN 1 ELSE 0 END AS bit) AS IsOwner,
+                (SELECT TOP (1) v.Accept FROM COLLABORATION.__UserAcceptance__ v
+                    WHERE v.MainId = m.Id AND v.IdentityUserId = {users.GetUserId(User)} ORDER BY v.Id DESC) AS MyVote,
+                e.EscalatorDown AS EscalatorIn, e.EscalatorUp AS EscalatorOut, e.Stairs, e.Elavator AS Elevator
+            FROM COLLABORATION.StationEntrances e
+            JOIN COLLABORATION.__Main__ m ON m.TableName = N'StationEntrances' AND m.IdInTable = e.Id
+            WHERE e.StationId = {stationId} AND m.IsRejected IS NULL AND m.AcceptanceDateTime IS NULL
+            ORDER BY e.Id DESC
+            """).ToArrayAsync(cancellationToken);
 
     [HttpPost("entrances")]
     public async Task<IActionResult> AddEntrance(int stationId, EntranceContribution request, CancellationToken cancellationToken)
@@ -307,41 +334,49 @@ public sealed class StationContributionsController(AppDbContext db, UserManager<
         var longitude = new SqlParameter("@selectedLongitude", SqlDbType.Decimal)
             { Precision = 10, Scale = 7, Value = decimal.Round(request.Longitude!.Value, 7) };
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            // Serialize submissions for this station so a retry can reuse a matching pending request.
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                DECLARE @latitude decimal(10, 7) = {latitude}, @longitude decimal(10, 7) = {longitude};
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+                // Serialize submissions for this station so a retry can reuse a matching pending request.
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    DECLARE @latitude decimal(10, 7) = {latitude}, @longitude decimal(10, 7) = {longitude};
 
-                IF NOT EXISTS (SELECT 1 FROM [COLLABORATION].[RemainingStations] WITH (UPDLOCK, HOLDLOCK) WHERE [StationId] = {stationId})
-                    THROW 51170, 'Station is not open for contributions.', 1;
+                    IF NOT EXISTS (SELECT 1 FROM [COLLABORATION].[RemainingStations] WITH (UPDLOCK, HOLDLOCK) WHERE [StationId] = {stationId})
+                        THROW 51170, 'Station is not open for contributions.', 1;
 
-                IF NOT EXISTS (SELECT 1 FROM [Metro].[Stations] WITH (HOLDLOCK) WHERE [Id] = {stationId})
-                    THROW 51172, 'Station no longer exists.', 1;
+                    IF NOT EXISTS (SELECT 1 FROM [Metro].[Stations] WITH (HOLDLOCK) WHERE [Id] = {stationId})
+                        THROW 51172, 'Station no longer exists.', 1;
 
-                IF NOT EXISTS (SELECT 1 FROM [Identity].[AspNetUsers] WITH (HOLDLOCK) WHERE [Id] = {user.Id})
-                    THROW 51171, 'Account no longer exists.', 1;
+                    IF NOT EXISTS (SELECT 1 FROM [Identity].[AspNetUsers] WITH (HOLDLOCK) WHERE [Id] = {user.Id})
+                        THROW 51171, 'Account no longer exists.', 1;
 
-                IF EXISTS (
-                    SELECT 1 FROM [COLLABORATION].[StationEntrances] AS entrance
-                    JOIN [COLLABORATION].[__Main__] AS submission
-                      ON submission.[TableName] = N'StationEntrances' AND submission.[IdInTable] = entrance.[Id]
-                    WHERE entrance.[StationId] = {stationId} AND entrance.[Latitude] = @latitude
-                      AND entrance.[Longitude] = @longitude AND ({numberCode} IS NULL OR entrance.[Code] = {numberCode})
-                      AND submission.[UserId] = {userId} AND submission.[IsRejected] IS NULL
-                      AND submission.[AcceptanceDateTime] IS NULL)
-                    RETURN;
+                    IF EXISTS (
+                        SELECT 1 FROM [COLLABORATION].[StationEntrances] AS entrance
+                        JOIN [COLLABORATION].[__Main__] AS submission
+                          ON submission.[TableName] = N'StationEntrances' AND submission.[IdInTable] = entrance.[Id]
+                        WHERE entrance.[StationId] = {stationId} AND entrance.[Latitude] = @latitude
+                          AND entrance.[Longitude] = @longitude AND ({numberCode} IS NULL OR entrance.[Code] = {numberCode})
+                          AND COALESCE(entrance.EscalatorDown, 0) = {request.EscalatorIn}
+                          AND COALESCE(entrance.EscalatorUp, 0) = {request.EscalatorOut}
+                          AND entrance.Stairs = {request.Stairs} AND entrance.Elavator = {request.Elevator}
+                          AND submission.[UserId] = {userId} AND submission.[IsRejected] IS NULL
+                          AND submission.[AcceptanceDateTime] IS NULL)
+                        RETURN;
 
-                DECLARE @entrance TABLE ([Id] int NOT NULL);
-                INSERT INTO [COLLABORATION].[StationEntrances] ([StationId], [Code], [Latitude], [Longitude])
-                OUTPUT INSERTED.[Id] INTO @entrance
-                VALUES ({stationId}, {code}, @latitude, @longitude);
+                    DECLARE @entrance TABLE ([Id] int NOT NULL);
+                    INSERT INTO [COLLABORATION].[StationEntrances]
+                        ([StationId], [Code], [Latitude], [Longitude], [EscalatorDown], [EscalatorUp], [Stairs], [Elavator])
+                    OUTPUT INSERTED.[Id] INTO @entrance
+                    VALUES ({stationId}, {code}, @latitude, @longitude,
+                        {request.EscalatorIn}, {request.EscalatorOut}, {request.Stairs}, {request.Elevator});
 
-                INSERT INTO [COLLABORATION].[__Main__] ([UserId], [TableName], [IdInTable])
-                SELECT {userId}, N'StationEntrances', [Id] FROM @entrance;
-                """, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+                    INSERT INTO [COLLABORATION].[__Main__] ([UserId], [TableName], [IdInTable])
+                    SELECT {userId}, N'StationEntrances', [Id] FROM @entrance;
+                    """, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            });
         }
         catch (SqlException exception) when (exception.Number is 51170 or 51171 or 51172 or 2601 or 2627)
         {
@@ -371,6 +406,9 @@ public sealed record DoorAccess(int CarriageNumber, int DoorNumber, int? TargetI
     bool Stairs, bool Elevator, bool Confirmed, string? DestinationName, bool HasDestination, int? MainId, bool IsOwner, bool CanEdit, int AcceptCount, int RejectCount, bool? MyVote);
 public sealed record EntranceContribution([Required, Range(typeof(decimal), "-90", "90")] decimal? Latitude,
     [Required, Range(typeof(decimal), "-180", "180")] decimal? Longitude,
-    [Range(0, int.MaxValue)] [property: JsonNumberHandling(JsonNumberHandling.Strict)] int? Number);
+    [Range(0, int.MaxValue)] [property: JsonNumberHandling(JsonNumberHandling.Strict)] int? Number,
+    bool EscalatorIn = false, bool EscalatorOut = false, bool Stairs = false, bool Elevator = false);
+public sealed record PendingEntrance(int Id, int MainId, int? Number, decimal? Latitude, decimal? Longitude, bool IsOwner, bool? MyVote,
+    bool? EscalatorIn, bool? EscalatorOut, bool Stairs, bool Elevator);
 
 public sealed record PositionVote(bool Accept);
