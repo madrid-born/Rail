@@ -1,6 +1,5 @@
 .admin-panel .admin-heading,
-.admin-panel .admin-actions,
-.admin-panel .admin-tabs {
+.admin-panel .admin-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -14,17 +13,6 @@
 .admin-panel .button { margin: 0; }
 .admin-panel.admin-stack,
 .admin-panel .admin-stack { display: grid; gap: 16px; min-width: 0; }
-
-.admin-panel .admin-tabs { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
-.admin-panel .admin-tabs button {
-  background: var(--canvas);
-  color: var(--teal);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 8px 14px;
-  min-height: 44px;
-}
-.admin-panel .admin-tabs button[aria-pressed="true"] { background: var(--active); color: var(--ink); font-weight: 700; }
 
 .admin-panel .admin-grid,
 .admin-panel .admin-metrics {

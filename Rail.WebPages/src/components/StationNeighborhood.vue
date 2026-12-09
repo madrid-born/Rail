@@ -6,19 +6,14 @@ import type { MetroLine, MetroRoute, Station } from '../services/network';
 import type { BoardTrip, StationBoard } from '../services/stationBoard';
 import { arrivalLabel, segmentProgress, stationDirections, timeLabel, trainLocation, tripKey } from '../services/stationBoard';
 import { locateTrains } from '../services/trainPositions';
-import { stationWindow, stationWindowPosition } from '../services/stationDetails';
+import { stationNeighborhoodWindow, stationWindowPosition } from '../services/stationDetails';
 import StationNameBadge from './StationNameBadge.vue';
 
 const props = defineProps<{ route: MetroRoute; stationId: string; stations: Map<string, Station>;
   lines?: MetroLine[]; lineColors?: Record<string, string>; board?: StationBoard; pending?: boolean; showService: boolean }>();
 const emit = defineEmits<{ selectTrain: [trip: BoardTrip] }>();
 const { preferences } = useMapPreferences();
-const window = computed(() => stationWindow(props.route, props.stationId, stop => {
-  if (preferences.value.showUnbuiltStations) return true;
-  const station = props.stations.get(stop.stationId);
-  return stop.status === 'operational' && (!station || (station.infrastructureStatus === 'operational'
-    && station.lines.some(line => line.lineId === props.route.lineId && line.isOperational)));
-}));
+const window = computed(() => stationNeighborhoodWindow(props.route, props.stationId, props.stations, preferences.value.showUnbuiltStations));
 const routeIndices = computed(() => new Map([...props.route.stops].sort((a, b) => a.sequence - b.sequence)
   .map((stop, index) => [stop.stationId, index])));
 const visibleIndices = computed(() => window.value.stops.map(stop => routeIndices.value.get(stop.stationId)!));
@@ -30,24 +25,6 @@ const terminals = computed(() => {
 });
 const terminalIsVisible = (id: string) => window.value.stops.some(stop => stop.stationId === id);
 const activeTrips = computed(() => (props.board?.trips ?? []).filter(trip => trip.routeId === props.route.id && trip.position !== null));
-const trainGroups = computed(() => {
-  const indices = routeIndices.value;
-  const journeys = activeTrips.value.map(trip => {
-    const stops = [...trip.stops].sort((a, b) => a.sequence - b.sequence);
-    const first = indices.get(stops[0]?.stationId ?? '');
-    const last = indices.get(stops[stops.length - 1]?.stationId ?? '');
-    const direction = first !== undefined && last !== undefined && first !== last
-      ? (last > first ? 'forward' : 'backward')
-      : locateTrains(props.route, [{ ...trip, position: trip.position! }])[0]?.direction;
-    return { trip, direction, destination: stops[stops.length - 1]?.stationId ?? trip.directionStationId };
-  });
-  return directions.value.map(direction => {
-    const trains = journeys.filter(journey => journey.direction === direction.direction);
-    const destinations = [...new Set(trains.map(train => name(train.destination)))];
-    return { ...direction, trains, heading: destinations.length ? destinations.join(' / ')
-      : direction.terminalId ? name(direction.terminalId) : '—' };
-  });
-});
 const markers = computed(() => activeTrips.value.flatMap(trip => {
   const marker = locateTrains(props.route, [{ ...trip, position: trip.position! }])[0];
   if (!marker) return [];
@@ -113,21 +90,6 @@ const markers = computed(() => activeTrips.value.flatMap(trip => {
         :line-id="route.lineId" :lines="lines" :line-colors="lineColors" />
     </div>
   </div>
-  <details v-if="activeTrips.length" class="all-trains">
-    <summary>قطارهای در حال حرکت در این مسیر ({{ new Intl.NumberFormat('fa-IR').format(activeTrips.length) }})</summary>
-    <div class="train-groups">
-      <section v-for="group in trainGroups" :key="group.direction" class="train-group" :aria-label="`قطارها به سمت ${group.heading}`">
-        <h4>{{ group.label }} به سمت {{ group.heading }} <small>({{ new Intl.NumberFormat('fa-IR').format(group.trains.length) }})</small></h4>
-        <button v-for="({ trip, destination }, index) in group.trains" :key="`${tripKey(trip)}-${index}`" type="button" class="train-row" :disabled="pending" @click="emit('selectTrain', trip)">
-          <strong>{{ trainLocation(trip, name) }}</strong>
-          <span>قطار {{ new Intl.NumberFormat('fa-IR', { useGrouping: false }).format(trip.id) }} · به سمت {{ name(destination) }}</span>
-          <small>مشاهدهٔ زمان رسیدن به ایستگاه‌ها</small>
-        </button>
-        <p v-if="!group.trains.length" class="no-trains">اکنون قطاری در این جهت در حال حرکت نیست.</p>
-      </section>
-    </div>
-  </details>
-  <p v-else-if="board && !pending" class="no-trains">اکنون قطاری در حال حرکت در این مسیر نیست.</p>
 </template>
 
 <style scoped>
@@ -166,13 +128,5 @@ h4 { margin: 0 0 8px; font-size: 13px; }
 .train-marker svg { width: 24px; height: 28px; fill: #fff; stroke: none; }
 .train-marker svg.reverse { transform: rotate(180deg); }
 .train-marker:disabled { opacity: 1; }
-.all-trains { margin-top: 12px; }
-.all-trains summary { cursor: pointer; font-size: 13px; }
-.train-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; margin-top: 16px; }
-.train-group { min-width: 0; border: 1px solid var(--border); border-top: 3px solid var(--line-color); border-radius: 14px; padding: 14px; }
-.train-group h4 { margin-bottom: 12px; }
-.train-group h4 small { color: var(--muted); }
-.train-row { width: 100%; display: grid; gap: 4px; text-align: start; border: 1px solid var(--border); background: var(--canvas); color: var(--ink); padding: 12px; border-radius: 12px; margin-top: 8px; }
-.train-row span, .train-row small, .no-trains { font-size: 12px; color: var(--muted); }
 @media (max-width: 420px) { .arrival-card { padding: 10px; } .next-train strong { font-size: 16px; } }
 </style>

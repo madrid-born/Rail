@@ -24,8 +24,8 @@ const saving = ref(false);
 const saved = ref(false);
 const error = ref('');
 const accessOptions = [
-  { key: 'escalatorIn', label: 'پله برقی به خیابان', icon: escalatorIn },
-  { key: 'escalatorOut', label: 'پله برقی از خیابان', icon: escalatorOut },
+  { key: 'escalatorOut', label: 'پله برقی به خیابان', icon: escalatorIn },
+  { key: 'escalatorIn', label: 'پله برقی از خیابان', icon: escalatorOut },
   { key: 'stairs', label: 'پله', icon: stairs },
   { key: 'elevator', label: 'آسانسور', icon: elevator },
 ] as const;

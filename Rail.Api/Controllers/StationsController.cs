@@ -19,7 +19,8 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<StationPageData>> Page(string stationId,
         [FromQuery, Range(1, 255)] byte? lineId,
-        [FromServices] TimeTableCacheBuilder timetable, CancellationToken cancellationToken)
+        [FromServices] TimeTableCacheBuilder timetable, CancellationToken cancellationToken,
+        [FromQuery] bool includeBoard = true)
     {
         var key = (nameof(StationPageContext), stationId);
         var context = await cache.GetOrCreateAsync(key, async entry =>
@@ -47,7 +48,7 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
             ? requested : context.Station.Lines.Select(line => (byte?)line.LineId).Order().FirstOrDefault();
         StationTrainBoard? board = null;
         var boardUnavailable = false;
-        if (selectedLine is { } selected)
+        if (includeBoard && selectedLine is { } selected)
         {
             try { board = await timetable.BuildStationAsync(stationId, selected, TehranTime.Convert(clock.GetUtcNow()), cancellationToken); }
             catch (HolidayCalendarException) { boardUnavailable = true; }
@@ -79,6 +80,20 @@ public sealed class StationsController(AppDbContext db, TimeProvider clock, IMem
                 || s.Id.Contains(term, StringComparison.OrdinalIgnoreCase))
             .Skip(offset).Take(limit).ToArray();
     }
+
+    [HttpGet("contribution-candidates")]
+    public async Task<ContributionStation[]> ContributionCandidates(CancellationToken cancellationToken)
+        => await (from station in FilterStations(null, true)
+                  join remaining in db.RemainingStations on station.Id equals remaining.StationId.ToString()
+                  where station.Lines.Any(line => line.IsOperational && line.Line.IsOperational)
+                  select new ContributionStation(station.Id, station.NameFa, station.NameEn, station.Latitude, station.Longitude,
+                      station.Lines.Where(line => line.IsOperational && line.Line.IsOperational).OrderBy(line => line.LineId)
+                          .Select(line => new ContributionLine(line.LineId, line.Line.NameFa, line.Line.Color)).ToArray()))
+            .ToArrayAsync(cancellationToken);
+
+    public sealed record ContributionStation(string Id, string NameFa, string NameEn, decimal Latitude, decimal Longitude,
+        ContributionLine[] Lines);
+    public sealed record ContributionLine(byte Id, string NameFa, string Color);
 
     [HttpGet("nearby")]
     public async Task<ActionResult<NearbyStation[]>> Nearby(

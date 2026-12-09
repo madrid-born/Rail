@@ -7,7 +7,8 @@ namespace Rail.Api.Services;
 public sealed partial class TimeTableCacheBuilder(AppDbContext db, HolidayCalendar holidays, IMemoryCache cache)
 {
     public async Task<StationTrainBoard> BuildStationAsync(string stationId, byte lineId, DateTimeOffset at,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool compact = false,
+        IReadOnlyDictionary<string, (string First, string Last)>? windows = null)
     {
         var date = DateOnly.FromDateTime(at.DateTime);
         var until = at.AddHours(24);
@@ -65,13 +66,48 @@ public sealed partial class TimeTableCacheBuilder(AppDbContext db, HolidayCalend
             if (!wanted.Contains(trip.Id) || !IsValid(trip.Id)) continue;
             var stops = TimedStops(serviceDate, trip.Stops);
             var position = Position(at, stops);
-            if (position is null && !needed.Contains((trip.Id, serviceDate))) continue;
+            if (!needed.Contains((trip.Id, serviceDate)) && (position is null ||
+                (windows is not null && windows.TryGetValue(trip.RouteId, out var window)
+                    && schedule.RouteIndices.TryGetValue(trip.RouteId, out var indices)
+                    && !IsInWindow(position, window, indices, stops, at)))) continue;
+            var displayedStops = compact ? stops.Where((stop, index) => index == 0 || index == stops.Length - 1
+                || stop.Station == position?.FromStation || stop.Station == position?.ToStation) : stops;
             trips.Add(new StationBoardTrip(trip.Id, serviceDate, trip.RouteId, trip.LineId, trip.DirectionStationId,
-                position, stops.Select(stop => new StationBoardStop(stop.Sequence, stop.Station, stop.ArrivalAt, stop.DepartureAt)).ToArray()));
+                position, displayedStops.Select(stop => new StationBoardStop(stop.Sequence, stop.Station, stop.ArrivalAt, stop.DepartureAt)).ToArray()));
         }
 
         return new StationTrainBoard(stationId, lineId, at, until, next,
             trips.OrderBy(trip => trip.Stops[0].ArrivalAt).ThenBy(trip => trip.Id).ToArray());
+    }
+
+    private static bool IsInWindow(TimeTablePosition position, (string First, string Last) window,
+        Dictionary<string, int> indices, TimedStop[] stops, DateTimeOffset at)
+    {
+        if (!indices.TryGetValue(window.First, out var first) || !indices.TryGetValue(window.Last, out var last)) return true;
+        if (position.Station is { } station)
+            return indices.TryGetValue(station, out var index) && index >= first && index <= last;
+
+        if (position.FromStation is not { } from || position.ToStation is not { } to
+            || !indices.TryGetValue(from, out var fromIndex) || !indices.TryGetValue(to, out var toIndex)) return true;
+        var departure = Array.Find(stops, stop => stop.Station == from)?.DepartureAt;
+        var arrival = Array.Find(stops, stop => stop.Station == to)?.ArrivalAt;
+        var progress = departure is { } start && arrival is { } end && end > start
+            ? Math.Clamp((at - start).TotalSeconds / (end - start).TotalSeconds, 0, 1) : .5;
+        var positionIndex = fromIndex + (toIndex - fromIndex) * progress;
+        return positionIndex >= first && positionIndex <= last;
+    }
+
+    public async Task<StationBoardStop[]> BuildTripStopsAsync(long tripId, DateOnly serviceDate, CancellationToken cancellationToken)
+    {
+        var stops = await db.ScheduledStopTimes.AsNoTracking().Where(stop => stop.TripId == tripId)
+            .OrderBy(stop => stop.Sequence).Select(stop => new StopTemplate(stop.Sequence, stop.StationId,
+                stop.ArrivalTime, stop.ArrivalDayOffset, stop.DepartureTime, stop.DepartureDayOffset))
+            .ToArrayAsync(cancellationToken);
+        if (stops.Any(stop => stop.ArrivalDayOffset < -serviceDate.DayNumber
+            || stop.ArrivalDayOffset > DateOnly.MaxValue.DayNumber - serviceDate.DayNumber
+            || stop.DepartureDayOffset > DateOnly.MaxValue.DayNumber - serviceDate.DayNumber)) return [];
+        return TimedStops(serviceDate, stops)
+            .Select(stop => new StationBoardStop(stop.Sequence, stop.Station, stop.ArrivalAt, stop.DepartureAt)).ToArray();
     }
 
     public async Task<TimeTableCacheTrip[]> BuildAsync(DateTimeOffset at, CancellationToken cancellationToken)

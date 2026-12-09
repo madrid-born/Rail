@@ -38,7 +38,7 @@ public sealed partial class TimeTableCacheBuilder
         // Read the derived stop times once. The last stop also supplies the trip's arrival.
         const string sql = """
             SELECT rs.StationId, rs.RouteId, CONVERT(bit, MAX(CASE WHEN rs.IsOperational = 1
-                AND sl.IsOperational = 1 THEN 1 ELSE 0 END)) AS CanBoard
+                AND sl.IsOperational = 1 THEN 1 ELSE 0 END)) AS CanBoard, MIN(rs.Sequence) AS Sequence
             FROM Metro.RouteStops rs
             JOIN Metro.Routes r ON r.Id = rs.RouteId
             LEFT JOIN Metro.StationLines sl ON sl.StationId = rs.StationId AND sl.LineId = r.LineId
@@ -72,7 +72,7 @@ public sealed partial class TimeTableCacheBuilder
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             var routes = new List<StationRoute>();
             while (await reader.ReadAsync(cancellationToken))
-                routes.Add(new StationRoute(FormatId(reader.GetInt32(0)), FormatId(reader.GetInt32(1)), reader.GetBoolean(2)));
+                routes.Add(new StationRoute(FormatId(reader.GetInt32(0)), FormatId(reader.GetInt32(1)), reader.GetBoolean(2), reader.GetInt16(3)));
 
             await reader.NextResultAsync(cancellationToken);
             var trips = new List<TripTemplate>();
@@ -113,10 +113,10 @@ public sealed partial class TimeTableCacheBuilder
     {
         var routeStops = await db.RouteStops.AsNoTracking().Where(stop => stop.Route.LineId == lineId)
             .Select(stop => new StationRoute(stop.StationId, stop.RouteId, stop.IsOperational
-                && stop.Station.IsOperational && stop.Station.Lines.Any(line => line.LineId == lineId && line.IsOperational)))
+                && stop.Station.IsOperational && stop.Station.Lines.Any(line => line.LineId == lineId && line.IsOperational), stop.Sequence))
             .ToArrayAsync(cancellationToken);
         var routes = routeStops.GroupBy(route => (route.StationId, route.RouteId))
-            .Select(group => new StationRoute(group.Key.StationId, group.Key.RouteId, group.Any(route => route.CanBoard)));
+            .Select(group => new StationRoute(group.Key.StationId, group.Key.RouteId, group.Any(route => route.CanBoard), group.Min(route => route.Sequence)));
         var trips = await db.ScheduledTrips.AsNoTracking().Where(trip => trip.ScheduleGroup.Route.LineId == lineId)
             .Select(trip => new TripTemplate(trip.Id, trip.ScheduleGroup.RouteId, lineId, trip.DayTypeCode,
                 trip.DirectionStationId, trip.DepartureTime, trip.DepartureDayOffset, trip.ArrivalTime, trip.ArrivalDayOffset,
@@ -128,11 +128,18 @@ public sealed partial class TimeTableCacheBuilder
 
     private static string FormatId(int id) => id.ToString(CultureInfo.InvariantCulture);
 
-    private static LineSchedule CreateLineSchedule(IEnumerable<StationRoute> routes, IReadOnlyCollection<TripTemplate> trips) =>
-        new(routes.ToLookup(route => route.StationId), trips.ToLookup(trip => trip.RouteId),
-            trips.ToDictionary(trip => trip.Id));
+    private static LineSchedule CreateLineSchedule(IEnumerable<StationRoute> routes, IReadOnlyCollection<TripTemplate> trips)
+    {
+        var routeStops = routes.ToArray();
+        var indices = routeStops.GroupBy(stop => stop.RouteId).ToDictionary(group => group.Key, group =>
+            group.OrderBy(stop => stop.Sequence).Select((stop, index) => (stop.StationId, Index: index))
+                .ToDictionary(stop => stop.StationId, stop => stop.Index));
+        return new(routeStops.ToLookup(route => route.StationId), trips.ToLookup(trip => trip.RouteId),
+            trips.ToDictionary(trip => trip.Id), indices);
+    }
 
-    private sealed record StationRoute(string StationId, string RouteId, bool CanBoard);
+    private sealed record StationRoute(string StationId, string RouteId, bool CanBoard, short Sequence);
     private sealed record LineSchedule(ILookup<string, StationRoute> RoutesByStation,
-        ILookup<string, TripTemplate> TripsByRoute, Dictionary<long, TripTemplate> TripsById);
+        ILookup<string, TripTemplate> TripsByRoute, Dictionary<long, TripTemplate> TripsById,
+        Dictionary<string, Dictionary<string, int>> RouteIndices);
 }

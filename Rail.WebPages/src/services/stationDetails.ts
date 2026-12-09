@@ -6,7 +6,7 @@ export interface StationDetails extends Station {
   longitude: number;
   amenities: { type: number; isAvailable: boolean | null }[];
   entrances: { code: string; latitude: number | null; longitude: number | null;
-    escalatorUp: boolean | null; escalatorDown: boolean | null }[];
+    escalatorUp: boolean | null; escalatorDown: boolean | null; elavator?: boolean; stairs?: boolean }[];
 }
 
 const preferences = new Map<string, number>();
@@ -40,6 +40,15 @@ export function stationWindow(route: MetroRoute, stationId: string, include?: (s
   const anchor = index >= 0 ? index : visible.length - 1;
   const start = Math.max(0, Math.min(anchor - 2, visible.length - 5));
   return { start, stops: visible.slice(start, start + 5) };
+}
+
+export function stationNeighborhoodWindow(route: MetroRoute, stationId: string, stations: ReadonlyMap<string, Station>, showUnbuilt: boolean) {
+  return stationWindow(route, stationId, stop => {
+    if (showUnbuilt) return true;
+    const station = stations.get(stop.stationId);
+    return stop.status === 'operational' && (!station || (station.infrastructureStatus === 'operational'
+      && station.lines.some(line => line.lineId === route.lineId && line.isOperational)));
+  });
 }
 
 export function stationWindowPosition(routePosition: number, visibleIndices: readonly number[]) {

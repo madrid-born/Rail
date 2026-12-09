@@ -1,6 +1,6 @@
 import type { NetworkCacheData } from './network';
 
-export function stationDirectory(network: NetworkCacheData, showUnbuiltStations: boolean) {
+export function stationDirectory(network: Pick<NetworkCacheData, 'lines' | 'routes' | 'stations'>, showUnbuiltStations: boolean) {
   const { lines, routes, stations } = network;
   if (showUnbuiltStations) return { lines, routes, stations };
 

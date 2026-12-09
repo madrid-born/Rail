@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 using Rail.Api.Models;
 using Rail.Api.Models.Metro;
@@ -15,16 +16,25 @@ public sealed class TimetableController(AppDbContext db, TimeProvider clock, Tim
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<StationTrainBoard>> StationBoard(string stationId,
         [FromQuery, Range(1, 255)] byte lineId,
-        [FromQuery, StringLength(64)] string? dateTime, CancellationToken cancellationToken)
+        [FromQuery, StringLength(64)] string? dateTime, CancellationToken cancellationToken,
+        [FromQuery] bool compact = false, [FromQuery] string[]? window = null)
     {
         var at = TehranTime.Convert(clock.GetUtcNow());
         if (!string.IsNullOrWhiteSpace(dateTime) && !TehranTime.TryParse(dateTime, out at))
             return BadRequest(new ProblemDetails { Detail = "Use an ISO dateTime; offset-free times are interpreted in Asia/Tehran." });
         if (!await db.Stations.AnyAsync(station => station.Id == stationId
             && station.Lines.Any(line => line.LineId == lineId), cancellationToken)) return NotFound();
+        var windows = new Dictionary<string, (string First, string Last)>();
+        foreach (var item in window ?? [])
+        {
+            var parts = item.Split(':');
+            if (parts.Length != 3 || parts.Any(part => !int.TryParse(part, out var id) || id <= 0))
+                return BadRequest(new ProblemDetails { Detail = "Use routeId:firstStationId:lastStationId for a diagram window." });
+            windows[parts[0]] = (parts[1], parts[2]);
+        }
         try
         {
-            return await cacheBuilder.BuildStationAsync(stationId, lineId, at, cancellationToken);
+            return await cacheBuilder.BuildStationAsync(stationId, lineId, at, cancellationToken, compact, windows);
         }
         catch (HolidayCalendarException)
         {
@@ -104,6 +114,14 @@ public sealed class TimetableController(AppDbContext db, TimeProvider clock, Tim
                 t.DepartureTime, t.DepartureDayOffset, t.ArrivalTime, t.ArrivalDayOffset))
             .ToArrayAsync(cancellationToken);
         return new ScheduleGroupTimetable(groupId, serviceDate, dayType, trips);
+    }
+
+    [HttpGet("trips/{tripId:long}/stops")]
+    public async Task<ActionResult<StationBoardStop[]>> TripStops(long tripId, [FromQuery, BindRequired] DateOnly serviceDate,
+        CancellationToken cancellationToken)
+    {
+        var stops = await cacheBuilder.BuildTripStopsAsync(tripId, serviceDate, cancellationToken);
+        return stops.Length == 0 ? NotFound() : stops;
     }
 
     [HttpGet("trips/{tripId:long}")]

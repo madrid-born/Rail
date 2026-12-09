@@ -11,7 +11,7 @@ import type { PlatformContribution } from '../services/stationContributions';
 
 const props = defineProps<{ stationId: string; platform: PlatformContribution; transferPlatforms: PlatformContribution[];
   carriageNumber: number; doorNumber: number; initialEntries?: (AccessFlags & { targetId: number | null })[] }>();
-const emit = defineEmits<{ close: []; changeDoor: []; saved: [] }>();
+const emit = defineEmits<{ close: []; saved: [] }>();
 
 const accessOptions = [
   { key: 'escalatorIn', label: 'پله برقی به این سکو', icon: escalatorIn },
@@ -45,11 +45,6 @@ function selectDestination(id: number | null, checked: boolean) {
   if (checked && !byDestination.has(id)) byDestination.set(id, { escalatorIn: false, escalatorOut: false, stairs: false, elevator: false });
   if (!checked) byDestination.delete(id);
   error.value = '';
-}
-
-function changeDoor() {
-  error.value = '';
-  emit('changeDoor');
 }
 
 async function save() {
@@ -133,7 +128,6 @@ onBeforeUnmount(() => request?.abort());
         <p v-if="error" class="form-error" role="alert">{{ error }}</p>
         <div class="form-actions">
           <button class="button" type="submit">{{ saving ? 'در حال ثبت…' : 'ثبت موقعیت' }}</button>
-          <button class="text-button change-door" type="button" @click="changeDoor">تغییر واگن و در</button>
         </div>
       </fieldset>
     </form>
@@ -164,6 +158,5 @@ onBeforeUnmount(() => request?.abort());
 .position-form input[type="checkbox"] { margin: 0; width: 16px; height: 16px; accent-color: var(--teal); }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block-start: 12px; }
 .form-actions .button { margin: 0; }
-.form-actions .change-door { margin-inline-start: auto; }
 .form-error { color: var(--ink); margin-block-start: 12px; border-inline-start: 3px solid #d14b4b; padding-inline-start: 10px; }
 </style>

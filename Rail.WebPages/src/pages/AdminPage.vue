@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
-import AdminNotices from '../components/AdminNotices.vue';
-import AdminPushNotifications from '../components/AdminPushNotifications.vue';
-import AdminRailData from '../components/AdminRailData.vue';
+import { watch } from 'vue';
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import '../components/adminPanel.css';
 import { useAuth } from '../services/auth';
 
 const router = useRouter();
+const route = useRoute();
 const { isAdmin, user } = useAuth();
-const tab = ref<'notices' | 'push' | 'data'>('notices');
+const tools = ['admin-notices', 'admin-push', 'admin-metro-data', 'admin-contributions']
+  .map(name => ({ name, title: router.resolve({ name }).meta.title }));
 watch(isAdmin, allowed => {
   if (!allowed) void router.replace({ name: 'settings' });
 }, { immediate: true });
@@ -18,16 +17,22 @@ watch(isAdmin, allowed => {
 
 <template>
   <template v-if="isAdmin">
-    <PageHeading title="پنل ادمین" description="اطلاعیه‌ها، اعلان‌های پوش و داده‌های شبکهٔ مترو را مدیریت کنید." />
-    <section :key="user?.id" class="card admin-panel admin-stack" aria-label="ابزارهای مدیریت" dir="rtl">
-      <div class="admin-tabs" role="group" aria-label="بخش‌های پنل ادمین">
-        <button type="button" :aria-pressed="tab === 'notices'" @click="tab = 'notices'">مدیریت اطلاعیه‌ها</button>
-        <button type="button" :aria-pressed="tab === 'push'" @click="tab = 'push'">اعلان پوش</button>
-        <button type="button" :aria-pressed="tab === 'data'" @click="tab = 'data'">داده‌های مترو</button>
-      </div>
-      <AdminNotices v-if="tab === 'notices'" />
-      <AdminPushNotifications v-else-if="tab === 'push'" />
-      <AdminRailData v-else />
+    <PageHeading :title="String(route.meta.title)" />
+    <nav v-if="route.name === 'admin'" class="admin-menu" aria-label="ابزارهای مدیریت" dir="rtl">
+      <RouterLink v-for="tool in tools" :key="tool.name" :to="{ name: tool.name }" class="card admin-menu-link">
+        <strong>{{ tool.title }}</strong>
+        <span aria-hidden="true">‹</span>
+      </RouterLink>
+    </nav>
+    <section v-else :key="user?.id" class="card admin-panel admin-stack" :aria-label="String(route.meta.title)" dir="rtl">
+      <RouterView />
     </section>
   </template>
 </template>
+
+<style scoped>
+.admin-menu { display: grid; gap: 12px; }
+.admin-menu-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; text-decoration: none; }
+.admin-menu-link:hover { border-color: var(--teal); }
+.admin-menu-link span { color: var(--teal); font-size: 22px; line-height: 1; }
+</style>

@@ -9,8 +9,9 @@ import { tehranDate } from '../services/routeSchedule';
 import StationNameBadge from './StationNameBadge.vue';
 
 const props = defineProps<{ trip?: BoardTrip; at?: string; route?: MetroRoute; stationId?: string;
-  stations: Map<string, Station>; lines?: MetroLine[]; lineColors?: Record<string, string>; stale?: boolean; finished?: boolean }>();
-const emit = defineEmits<{ close: [] }>();
+  stations: Map<string, Station>; lines?: MetroLine[]; lineColors?: Record<string, string>; stale?: boolean; finished?: boolean;
+  loading?: boolean; failed?: boolean }>();
+const emit = defineEmits<{ close: []; retry: [] }>();
 const { preferences } = useMapPreferences();
 const dialog = ref<HTMLDialogElement>();
 const titleId = useId();
@@ -44,7 +45,8 @@ watch(() => props.trip, async (trip, previous) => {
   const element = dialog.value;
   if (!element) return;
   if (!trip) { if (element.open) element.close(); return; }
-  const opening = !element.open || trip.id !== previous?.id || trip.serviceDate !== previous?.serviceDate;
+  const opening = !element.open || trip.id !== previous?.id || trip.serviceDate !== previous?.serviceDate
+    || (!!trip.stops.length && !previous?.stops.length);
   if (!element.open) element.showModal();
   if (!opening) return;
   const scrollArea = body.value;
@@ -70,14 +72,16 @@ const isPast = (at: string) => Date.parse(at) < Date.parse(props.at ?? '');
         <button type="button" class="text-button" autofocus @click="dialog?.close()">بستن</button>
       </header>
       <div ref="body" class="journey-body">
-      <p class="position"><strong>{{ !trip.stops.length ? 'زمان توقف‌های این قطار در دسترس نیست' : finished ? 'این قطار به مقصد رسیده است' : trainLocation(trip, name) }}</strong></p>
+      <p v-if="loading" role="status">در حال دریافت زمان توقف‌ها…</p>
+      <p v-else-if="failed" role="alert">زمان توقف‌ها دریافت نشد. <button class="text-button" type="button" @click="emit('retry')">تلاش دوباره</button></p>
+      <p v-else class="position"><strong>{{ !trip.stops.length ? 'زمان توقف‌های این قطار در دسترس نیست' : finished ? 'این قطار به مقصد رسیده است' : trainLocation(trip, name) }}</strong></p>
       <p>موقعیت و زمان‌ها بر اساس برنامه حرکت؛ به‌روزرسانی {{ timeLabel(at) }}</p>
       <p v-if="stale" class="stale" role="status">به‌روزرسانی ممکن نشد؛ این اطلاعات مربوط به آخرین دریافت موفق است.</p>
-      <p v-if="trip.position?.fromStation && trip.position.toStation" class="segment-times">
+      <p v-if="!loading && !failed && trip.position?.fromStation && trip.position.toStation" class="segment-times">
         خروج از {{ name(trip.position.fromStation) }}: {{ segmentDeparture ? timeLabel(segmentDeparture) : 'نامشخص' }}؛
         ورود به {{ name(trip.position.toStation) }}: {{ segmentArrival ? timeLabel(segmentArrival) : 'نامشخص' }}
       </p>
-      <ol class="journey-stops">
+      <ol v-if="!loading && !failed" class="journey-stops">
         <li v-for="stop in rows" :key="stop.stationId" :data-station-id="stop.stationId" :class="{ selected: stationId === stop.stationId, current: trip.position?.station === stop.stationId, passed: stop.time && isPast(stop.time.departureAt ?? stop.time.arrivalAt) }">
           <RouterLink class="journey-stop-link"
             :to="{ name: 'specific-station', params: { stationId: stop.stationId }, query: { lineId: trip.lineId } }"

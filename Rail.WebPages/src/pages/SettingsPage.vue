@@ -43,6 +43,10 @@ const { user, ready } = useAuth();
     </RouterLink>
     <RouterLink v-else :to="{ name: 'login' }" class="button">ورود / ساخت حساب</RouterLink>
   </section>
+  <section class="card contribution-card" aria-labelledby="contribute-title">
+    <h2 id="contribute-title">جمع آوری داده</h2>
+    <RouterLink class="button" :to="{ name: 'contribution-stations' }">انتخاب ایستگاه</RouterLink>
+  </section>
   <section class="card" aria-labelledby="appearance-title">
     <h2 id="appearance-title">تنظیمات برنامه</h2>
     <div class="setting-row">
@@ -80,6 +84,8 @@ const { user, ready } = useAuth();
 </template>
 
 <style scoped>
+.contribution-card { margin-block-end: 20px; }
+.contribution-card .button { width: 100%; }
 .account-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .account-heading h2 { margin: 0; }
 .account-profile-link { display: block; border-radius: 12px; text-decoration: none; }

@@ -22,7 +22,7 @@ function browserLocationMessage(error: GeolocationPositionError) {
   return error.code === 2 ? locationDisabled : locationUnavailable;
 }
 
-async function currentPosition(): Promise<MapPoint | string | undefined> {
+export async function currentPosition(): Promise<MapPoint | string | undefined> {
   const native = await bridge();
   if (native) return nativePosition(native);
   if (!navigator.geolocation) return;

@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import EmptyState from '../components/EmptyState.vue';
 import StationNeighborhood from '../components/StationNeighborhood.vue';
-import TrainJourney from '../components/TrainJourney.vue';
-import StationPlatformDiagrams from '../components/StationPlatformDiagrams.vue';
+import { apiBase } from '../services/api';
 import { timeLabel, tripKey } from '../services/stationBoard';
 import type { BoardTrip } from '../services/stationBoard';
 import { useStationPage } from '../services/stationPage';
+import { useMapPreferences } from '../services/mapPreferences';
+import { stationDirectory } from '../services/stationDirectory';
 
 const route = useRoute();
+const loadTrainJourney = () => import('../components/TrainJourney.vue');
+const TrainJourney = defineAsyncComponent(loadTrainJourney);
+const StationPlatformDiagrams = defineAsyncComponent(() => import('../components/StationPlatformDiagrams.vue'));
+const StationEntrancesMap = defineAsyncComponent(() => import('../components/StationEntrancesMap.vue'));
+const { preferences } = useMapPreferences();
 const stationId = computed(() => String(route.params.stationId ?? ''));
 const requestedLineId = computed(() => {
   const value = route.query.lineId;
@@ -21,9 +27,60 @@ const requestedLineId = computed(() => {
 const { page, preview, entering, board, loading, failed, selectedLineId, operationalLines, switchableLines,
   selectedLineOperational, boardFailed, boardLoading, selectLine, refreshBoard, reload } = useStationPage(stationId, requestedLineId);
 const details = computed(() => page.value?.station);
-const selectedTrainKey = ref<string>();
-const selectedTrain = computed(() => board.value?.trips.find(trip => tripKey(trip) === selectedTrainKey.value));
-function selectTrain(trip: BoardTrip) { selectedTrainKey.value = tripKey(trip); }
+const canContribute = computed(() => !!page.value?.needsContribution && selectedLineOperational.value);
+const nearbySection = ref<HTMLElement>();
+const pickedTrain = shallowRef<BoardTrip>();
+const journeyStops = shallowRef<BoardTrip['stops']>();
+const journeyLoading = ref(false);
+const journeyFailed = ref(false);
+const journeyRetry = ref(0);
+const tripStopRequests = new Map<string, Promise<BoardTrip['stops']>>();
+let stopRequestScope = new AbortController();
+const hasPreviewOnlyTrains = computed(() => board.value?.trips.some(trip => !trip.serviceDate) ?? false);
+
+function loadTripStops(trip: BoardTrip) {
+  // An older API returns the full board with the station response even when it is omitted by request.
+  if (page.value?.board && trip.stops.length) return Promise.resolve(trip.stops);
+  const key = tripKey(trip);
+  const cached = tripStopRequests.get(key);
+  if (cached) return cached;
+  const request = fetch(`${apiBase}/api/timetable/trips/${trip.id}/stops?serviceDate=${encodeURIComponent(trip.serviceDate)}`, {
+    signal: AbortSignal.any([stopRequestScope.signal, AbortSignal.timeout(15_000)]),
+  }).then(async response => {
+    if (!response.ok) throw new Error('Trip stops unavailable');
+    const stops: BoardTrip['stops'] = await response.json();
+    return stops;
+  }).catch(error => {
+    if (tripStopRequests.get(key) === request) tripStopRequests.delete(key);
+    throw error;
+  });
+  tripStopRequests.set(key, request);
+  return request;
+}
+const selectedTrain = computed(() => {
+  const picked = pickedTrain.value;
+  if (!picked) return;
+  const latest = board.value?.trips.find(trip => tripKey(trip) === tripKey(picked));
+  return { ...(latest ?? picked), stops: journeyStops.value ?? [] };
+});
+const doorGuideSlot = ref<HTMLElement>();
+const entrancesSlot = ref<HTMLElement>();
+const showDoorGuide = ref(false);
+const showEntrances = ref(false);
+
+for (const [slot, visible] of [[doorGuideSlot, showDoorGuide], [entrancesSlot, showEntrances]] as const) {
+  watch(slot, (element, _, onCleanup) => {
+    if (!element || visible.value) return;
+    if (typeof IntersectionObserver === 'undefined') { visible.value = true; return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      visible.value = true;
+      observer.disconnect();
+    }, { rootMargin: '360px 0px' });
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  }, { flush: 'post' });
+}
 const station = computed(() => details.value ?? preview.value?.station);
 const info = station;
 const stations = computed(() => new Map((page.value?.stations ?? preview.value?.stations ?? []).map(item => [item.id, item])));
@@ -36,14 +93,71 @@ function buttonTextColor(value: string) {
   const [red, green, blue] = [1, 3, 5].map(start => parseInt(value.slice(start, start + 2), 16));
   return red! * 299 + green! * 587 + blue! * 114 >= 150000 ? '#102c34' : '#fff';
 }
-const routes = computed(() => (page.value?.routes ?? preview.value?.routes ?? []).filter(item => item.lineId === selectedLineId.value
-  && item.stops.some(stop => stop.stationId === stationId.value))
-  .sort((a, b) => Number(Boolean(a.branchCode)) - Number(Boolean(b.branchCode))));
+const routes = computed(() => {
+  const data = page.value ?? preview.value;
+  if (!data) return [];
+  const visible = stationDirectory(data, preferences.value.showUnbuiltStations);
+  const routeIds = new Set(visible.routes.filter(item => item.lineId === selectedLineId.value
+    && item.stops.some(stop => stop.stationId === stationId.value)).map(item => item.id));
+  return data.routes.filter(item => routeIds.has(item.id))
+    .sort((a, b) => Number(Boolean(a.branchCode)) - Number(Boolean(b.branchCode)));
+});
 const amenityNames: Record<number, string> = { 1: 'سرویس بهداشتی', 2: 'آسانسور', 3: 'خودپرداز', 4: 'کافی‌شاپ',
   5: 'غذای آماده', 6: 'فروشگاه', 7: 'اینترنت رایگان', 8: 'نمازخانه', 9: 'پارکینگ', 10: 'پلیس' };
 const status = (value: string) => value === 'operational' ? 'فعال' : value === 'under_construction' ? 'در حال ساخت' : 'غیرفعال';
 
-watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; });
+watch([stationId, selectedLineId], () => {
+  pickedTrain.value = undefined;
+  stopRequestScope.abort();
+  stopRequestScope = new AbortController();
+  tripStopRequests.clear();
+});
+onBeforeUnmount(() => stopRequestScope.abort());
+watch(stationId, () => { showDoorGuide.value = false; showEntrances.value = false; });
+watch([page, board, boardLoading], ([details, liveBoard, refreshing]) => {
+  if (!details || !liveBoard || refreshing || liveBoard.stationId !== stationId.value
+    || liveBoard.lineId !== selectedLineId.value || hasPreviewOnlyTrains.value) return;
+  const currentKeys = new Set(liveBoard.trips.map(tripKey));
+  if (pickedTrain.value) currentKeys.add(tripKey(pickedTrain.value));
+  for (const key of tripStopRequests.keys()) {
+    if (!currentKeys.has(key)) tripStopRequests.delete(key);
+  }
+  if (liveBoard.trips.length) void loadTrainJourney().catch(() => undefined);
+  for (const trip of liveBoard.trips) {
+    void loadTripStops(trip).catch(() => undefined);
+  }
+}, { flush: 'post' });
+watch([pickedTrain, journeyRetry], async ([trip], _, onCleanup) => {
+  journeyStops.value = undefined;
+  journeyFailed.value = false;
+  journeyLoading.value = !!trip;
+  if (!trip) return;
+  let active = true;
+  onCleanup(() => { active = false; });
+  try {
+    const stops = await loadTripStops(trip);
+    if (active) journeyStops.value = stops;
+  } catch { if (active) journeyFailed.value = true; }
+  finally { if (active) journeyLoading.value = false; }
+});
+watch(canContribute, async (visible, wasVisible) => {
+  if (!visible || wasVisible || window.scrollY === 0) return;
+  const section = nearbySection.value;
+  if (!section) return;
+  const bounds = section.getBoundingClientRect();
+  const visibleContent = document.elementFromPoint(bounds.left + bounds.width / 2, Math.max(0, bounds.top) + 1);
+  const anchor = visibleContent && section.contains(visibleContent) ? visibleContent : section;
+  const previousTop = anchor.getBoundingClientRect().top;
+  const id = stationId.value;
+
+  await nextTick();
+  if (stationId.value !== id || nearbySection.value !== section || !canContribute.value) return;
+  // The browser may already have compensated through scroll anchoring.
+  const shift = anchor.isConnected
+    ? anchor.getBoundingClientRect().top - previousTop
+    : section.getBoundingClientRect().top - bounds.top;
+  if (Math.abs(shift) >= 0.5) window.scrollBy({ top: shift, behavior: 'instant' });
+});
 </script>
 
 <template>
@@ -58,13 +172,13 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
   <EmptyState v-else-if="!station" icon="stations" title="ایستگاه پیدا نشد" description="از فهرست ایستگاه‌ها یک ایستگاه را انتخاب کنید." />
   <template v-else>
     <PageHeading class="station-heading" :title="station.nameFa" :description="station.nameEn" :color="lineColor" />
-    <section v-if="page?.needsContribution && selectedLineOperational" class="card contribution" aria-labelledby="contribution-title">
+    <section v-if="canContribute" class="card contribution" aria-labelledby="contribution-title">
       <h2 id="contribution-title">در ثبت اطلاعات این ایستگاه به کمک شما نیاز داریم</h2>
       <RouterLink class="button" :to="{ name: 'station-contribution', params: { stationId } }">
         ثبت اطلاعات و دریافت امتیاز
       </RouterLink>
     </section>
-    <section class="card nearby" :class="{ entering }" :style="{ '--line-color': lineColor }" :aria-busy="loading" aria-labelledby="nearby-title">
+    <section ref="nearbySection" class="card nearby" :class="{ entering }" :style="{ '--line-color': lineColor }" :aria-busy="loading" aria-labelledby="nearby-title">
       <h2 id="nearby-title" aria-live="polite">{{ selectedLine?.nameFa }} · ایستگاه‌های اطراف</h2>
       <div v-if="switchableLines.length" class="line-picker">
         <button v-for="line in switchableLines" :key="line.id" type="button" class="line-switch" :disabled="loading"
@@ -94,14 +208,24 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
         <h3 v-if="routes.length > 1">{{ item.branchCode ? 'مسیر انشعابی' : 'مسیر اصلی' }}</h3>
         <StationNeighborhood :route="item" :station-id="stationId" :stations="stations" :show-service="selectedLineOperational"
           :lines="availableLines" :line-colors="page?.lineColors"
-          :board="selectedLineOperational ? board : undefined" :pending="loading || !page || boardLoading" @select-train="selectTrain" />
+          :board="selectedLineOperational ? board : undefined" :pending="loading || hasPreviewOnlyTrains || (!board && boardLoading)" @select-train="pickedTrain = $event" />
+        <div v-if="selectedLineOperational && item.stops.some(stop => stop.stationId === stationId && stop.status === 'operational')"
+          class="today-trains-action">
+          <RouterLink class="line-switch today-trains-link" :style="{ backgroundColor: lineColor, color: buttonTextColor(lineColor) }"
+            :to="{ name: 'route-today-trains', params: { routeId: item.id } }">مشاهده قطارهای امروز</RouterLink>
+        </div>
       </section>
     </section>
-    <TrainJourney :trip="selectedTrain" :at="board?.requestedAt" :route="routes.find(item => item.id === selectedTrain?.routeId)"
+    <TrainJourney v-if="selectedTrain" :trip="selectedTrain" :at="board?.requestedAt" :route="routes.find(item => item.id === selectedTrain?.routeId)"
       :station-id="stationId" :stations="stations" :lines="availableLines" :line-colors="page?.lineColors"
-      :stale="boardFailed" @close="selectedTrainKey = undefined" />
-    <StationPlatformDiagrams :key="stationId" :station-id="stationId" :line-id="selectedLineId" />
-    <section class="card details" :class="info?.infrastructureStatus === 'operational' ? 'available' : 'unavailable'" aria-labelledby="details-title">
+      :stale="boardFailed" :loading="journeyLoading" :failed="journeyFailed" @retry="journeyRetry++" @close="pickedTrain = undefined" />
+    <div :key="`doors-${stationId}`" ref="doorGuideSlot" class="station-section-slot">
+      <StationPlatformDiagrams v-if="showDoorGuide" :station-id="stationId" :line-id="selectedLineId" :can-contribute="canContribute" />
+    </div>
+    <div v-if="details" :key="`entrances-${stationId}`" ref="entrancesSlot" class="station-section-slot">
+      <StationEntrancesMap v-if="showEntrances" :station="details" :can-contribute="canContribute" />
+    </div>
+    <section class="card details" aria-labelledby="details-title">
       <h2 id="details-title">دربارهٔ ایستگاه</h2>
       <dl>
         <div><dt>نام فارسی</dt><dd>{{ info?.nameFa }}</dd></div>
@@ -119,16 +243,6 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
           </li>
         </ul>
         <p v-else>اطلاعات امکانات این ایستگاه هنوز ثبت نشده است.</p>
-        <h3>ورودی‌ها</h3>
-        <ul v-if="details.entrances.length" class="entrances">
-          <li v-for="entrance in details.entrances" :key="entrance.code">
-            <strong>ورودی <span dir="ltr">{{ entrance.code }}</span></strong>
-            <p>پله‌برقی به سمت خیابان: {{ entrance.escalatorUp == null ? 'نامشخص' : entrance.escalatorUp ? 'دارد' : 'ندارد' }}</p>
-            <p>پله‌برقی به سمت ایستگاه: {{ entrance.escalatorDown == null ? 'نامشخص' : entrance.escalatorDown ? 'دارد' : 'ندارد' }}</p>
-            <p v-if="entrance.latitude !== null && entrance.longitude !== null" dir="ltr">{{ entrance.latitude }}, {{ entrance.longitude }}</p>
-          </li>
-        </ul>
-        <p v-else>اطلاعات ورودی‌های این ایستگاه هنوز ثبت نشده است.</p>
       </template>
     </section>
   </template>
@@ -138,10 +252,12 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
 .station-heading :deep(h1) { font-size: clamp(26px, 3.6vw, 36px); overflow-wrap: anywhere; }
 .contribution { display: grid; justify-items: start; margin-block-end: 22px; }
 .contribution h2 { font-size: 17px; margin: 0; }
-.contribution .button { justify-self: center; text-align: center; }
+.contribution .button { justify-self: stretch; text-align: center; }
 .line-picker { display: grid; gap: 14px; margin-block: 12px 20px; }
 .line-switch { display: flex; width: 100%; align-items: center; justify-content: center; text-align: center; min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px; font-weight: 600; }
 .line-switch:hover { filter: brightness(.95); }
+.today-trains-action { padding-block-start: 24px; }
+.today-trains-link { text-decoration: none; }
 .nearby { border-top: 4px solid var(--line-color); }
 .entering :deep(.neighborhood) { animation: station-entrance 2s ease-out both; }
 .entering :deep(.rails) { transform-origin: top; animation: rail-entrance 2s ease-out both; }
@@ -153,6 +269,7 @@ watch([stationId, selectedLineId], () => { selectedTrainKey.value = undefined; }
 @keyframes rail-entrance-horizontal { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .entering :deep(.neighborhood), .entering :deep(.rails), .loading-rail.entering { animation: none; } }
 .details { margin-top: 22px; }
+.station-section-slot { min-height: 1px; }
 .help, .notice { font-size: 12px; }
 .notice { margin-top: 12px; }
 .route-section + .route-section { border-top: 1px solid var(--border); margin-top: 16px; }
@@ -163,9 +280,9 @@ dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 .station-lines { display: flex; flex-wrap: wrap; gap: 12px; }
 .station-lines span { border: 2px solid var(--border); border-radius: 10px; padding: 4px 10px; }
-.amenities, .entrances { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.amenities { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .amenities { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(100px, calc((100% - 12px) / 2))), 1fr)); }
-.amenities li, .entrances li { border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+.amenities li { border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
 .amenities li { overflow-wrap: anywhere; }
 .amenities span { display: block; font-size: 12px; color: var(--muted); }
 .available { border-color: #269554 !important; border-width: 2px !important; }

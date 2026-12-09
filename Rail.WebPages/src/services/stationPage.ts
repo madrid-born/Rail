@@ -3,7 +3,8 @@ import type { Ref } from 'vue';
 import { apiBase } from './api';
 import type { MetroLine, MetroRoute, Station } from './network';
 import type { StationBoard } from './stationBoard';
-import { preferredStationLine, rememberedStationLine, saveStationLine } from './stationDetails';
+import { preferredStationLine, rememberedStationLine, saveStationLine, stationNeighborhoodWindow } from './stationDetails';
+import { useMapPreferences } from './mapPreferences';
 import type { StationDetails } from './stationDetails';
 import { useNetworkCache } from './network';
 import { useTimetableCache } from './timetable';
@@ -48,6 +49,7 @@ export function createStationPreview(id: string, network?: PreviewNetwork, previ
 }
 
 export function useStationPage(stationId: Ref<string>, requestedLineId: Ref<number | undefined> = ref()) {
+  const { preferences } = useMapPreferences();
   const { snapshot: network } = useNetworkCache();
   const { snapshot: timetable } = useTimetableCache();
   const page = shallowRef<StationPageData>();
@@ -100,8 +102,9 @@ export function useStationPage(stationId: Ref<string>, requestedLineId: Ref<numb
     boardLoading.value = false;
     try {
       const initialLine = requested ?? rememberedStationLine(id);
-      const query = initialLine === undefined ? '' : `?lineId=${initialLine}`;
-      const response = await fetch(`${apiBase}/api/stations/${encodeURIComponent(id)}/page${query}`, {
+      const query = new URLSearchParams({ includeBoard: 'false' });
+      if (initialLine !== undefined) query.set('lineId', String(initialLine));
+      const response = await fetch(`${apiBase}/api/stations/${encodeURIComponent(id)}/page?${query}`, {
         signal: request.signal, cache: 'no-store', headers: { Accept: 'application/json' },
       });
       if (response.status === 404) { preview.value = undefined; board.value = undefined; return; }
@@ -111,13 +114,16 @@ export function useStationPage(stationId: Ref<string>, requestedLineId: Ref<numb
       page.value = result;
       pageCache.set(id, result);
       selectedLineId.value = result.selectedLineId ?? undefined;
-      board.value = result.board ?? undefined;
+      board.value = result.board ?? (preview.value?.board?.lineId === selectedLineId.value ? preview.value?.board : undefined);
       boardFailed.value = result.boardUnavailable;
-      // Seeding the selected line never launches a second board request.
     } catch { if (active) failed.value = true; }
     finally {
       clearTimeout(timeout);
-      if (active) { loading.value = false; scheduleRefresh(); }
+      if (active) {
+        loading.value = false;
+        if (page.value?.board) scheduleRefresh();
+        else void refreshBoard();
+      }
     }
   }, { immediate: true });
 
@@ -130,7 +136,13 @@ export function useStationPage(stationId: Ref<string>, requestedLineId: Ref<numb
     const timeout = setTimeout(() => request.abort(), 20_000);
     boardLoading.value = true;
     try {
-      const response = await fetch(`${apiBase}/api/timetable/stations/${encodeURIComponent(stationId.value)}/board?lineId=${selectedLineId.value}`, {
+      const query = new URLSearchParams({ lineId: String(selectedLineId.value), compact: 'true' });
+      const stations = new Map(page.value.stations.map(station => [station.id, station]));
+      for (const route of page.value.routes.filter(route => route.lineId === selectedLineId.value)) {
+        const { stops } = stationNeighborhoodWindow(route, stationId.value, stations, preferences.value.showUnbuiltStations);
+        if (stops.length) query.append('window', `${route.id}:${stops[0]!.stationId}:${stops.at(-1)!.stationId}`);
+      }
+      const response = await fetch(`${apiBase}/api/timetable/stations/${encodeURIComponent(stationId.value)}/board?${query}`, {
         signal: request.signal, cache: 'no-store', headers: { Accept: 'application/json' },
       });
       if (!response.ok) throw new Error(`Station board HTTP ${response.status}`);
@@ -158,6 +170,7 @@ export function useStationPage(stationId: Ref<string>, requestedLineId: Ref<numb
     clearTimeout(timer);
     if (document.visibilityState === 'visible') void refreshBoard();
   };
+  watch(() => preferences.value.showUnbuiltStations, () => { void refreshBoard(); });
   onMounted(() => {
     document.addEventListener('visibilitychange', onResume);
   });
