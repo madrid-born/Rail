@@ -298,6 +298,32 @@ These positions are timetable estimates rather than live telemetry.
 
 From the repository root, run `npm --prefix Rail.Tests test` for direction and route-matching checks. All frontend tests live in `Rail.Tests/Rail.WebPages`.
 
+## Station share links
+
+Station pages share `https://railapi.kofi.rest/open/stations/{stationId}?lineId={lineId}`.
+Android, iOS, and Mac Catalyst route verified links to the station in the
+bundled app. When a link opens in a browser, the Rail API redirects to the
+same station and line on the web frontend.
+
+Deploy the updated Rail API and configure these settings on the share host.
+
+| Environment variable | Value |
+| --- | --- |
+| `StationLinks__AndroidFingerprints__0` | Colon-separated SHA-256 fingerprint of the installed Android build's signing certificate. Use the Play app signing certificate for Play installs. Add more fingerprints with numbered keys if needed. |
+| `StationLinks__AppleAppId` | The signed Apple app identifier, for example `TEAMID.com.companyname.rail.maui`. |
+| `StationLinks__WebAppUrl` | Public HTTPS base URL of the deployed Rail web frontend. Set the frontend's API URL to the deployed Rail API. |
+
+Forward `/open/stations/*`, `/.well-known/assetlinks.json`, and
+`/.well-known/apple-app-site-association` to Rail.Api. The two association
+documents must return JSON over HTTPS without redirects. Enable Associated
+Domains for the Apple App ID and rebuild with an updated provisioning profile.
+
+With the signed build installed, tap a link received in a message while Rail
+is closed and again while it is open. Verify the station and selected line in
+both cases. On Android, `adb shell pm get-app-links com.companyname.rail.maui`
+shows whether `railapi.kofi.rest` is verified. Windows uses the web fallback
+with Rail's current unpackaged build.
+
 ## MAUI build
 
 ### Live Vue editing in the Windows app
