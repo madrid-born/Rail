@@ -2,6 +2,8 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
+import FavoriteButton from '../components/FavoriteButton.vue';
+import { FavoriteType } from '../services/favorites';
 import EmptyState from '../components/EmptyState.vue';
 import StationNeighborhood from '../components/StationNeighborhood.vue';
 import { apiBase } from '../services/api';
@@ -171,7 +173,11 @@ watch(canContribute, async (visible, wasVisible) => {
   </EmptyState>
   <EmptyState v-else-if="!station" icon="stations" title="ایستگاه پیدا نشد" description="از فهرست ایستگاه‌ها یک ایستگاه را انتخاب کنید." />
   <template v-else>
-    <PageHeading class="station-heading" :title="station.nameFa" :description="station.nameEn" :color="lineColor" />
+    <PageHeading class="station-heading" :title="station.nameFa" :description="station.nameEn" :color="lineColor">
+      <template v-if="station.id === stationId && /^[1-9]\d*$/.test(stationId)" #actions>
+        <FavoriteButton :key="stationId" :target="{ favoriteType: FavoriteType.Station, itemId: Number(stationId) }" />
+      </template>
+    </PageHeading>
     <section v-if="canContribute" class="card contribution" aria-labelledby="contribution-title">
       <h2 id="contribution-title">در ثبت اطلاعات این ایستگاه به کمک شما نیاز داریم</h2>
       <RouterLink class="button" :to="{ name: 'station-contribution', params: { stationId } }">

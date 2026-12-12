@@ -27,7 +27,8 @@ const returnTo = computed(() => {
   const path = route.query.returnTo;
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return;
   const destination = router.resolve(path);
-  if (destination.meta.requiresSignIn) return destination.fullPath;
+  if (destination.meta.requiresSignIn || destination.name === 'saved'
+    || destination.name === 'specific-station' || destination.name === 'new-trip') return destination.fullPath;
 });
 const authQuery = computed(() => returnTo.value ? { returnTo: returnTo.value } : {});
 const factors = () => recoveryCode.value ? { twoFactorRecoveryCode: twoFactorCode.value.trim() }

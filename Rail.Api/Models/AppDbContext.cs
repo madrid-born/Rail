@@ -7,6 +7,7 @@ namespace Rail.Api.Models;
 public partial class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<ApplicationUser, IdentityRole, string>(options)
 {
     public DbSet<Holiday> Holidays => Set<Holiday>();
+    public DbSet<Favorite> Favorites => Set<Favorite>();
     public DbSet<RemainingStation> RemainingStations => Set<RemainingStation>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -14,6 +15,15 @@ public partial class AppDbContext(DbContextOptions<AppDbContext> options) : Iden
         base.OnModelCreating(builder);
         ConfigureMetro(builder);
         ConfigureAppNotices(builder);
+        builder.Entity<Favorite>(favorite =>
+        {
+            favorite.ToTable("Favorites", "app", table => table.HasCheckConstraint("CK_Favorites_Item",
+                "([FavoriteType] = 1 AND [ItemId] IS NOT NULL AND [DetailedJson] IS NULL) OR " +
+                "([FavoriteType] = 2 AND [ItemId] IS NULL AND [DetailedJson] IS NOT NULL)"));
+            favorite.HasIndex(item => new { item.UserId, item.FavoriteType });
+            favorite.Property(item => item.Title).HasMaxLength(120);
+            favorite.Property(item => item.DateOfCreation).HasDefaultValueSql("SYSUTCDATETIME()");
+        });
         builder.Entity<RemainingStation>(station =>
         {
             station.ToTable("RemainingStations", "COLLABORATION", table => table.ExcludeFromMigrations());

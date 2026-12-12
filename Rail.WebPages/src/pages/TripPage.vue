@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
+import FavoriteButton from '../components/FavoriteButton.vue';
+import { FavoriteType } from '../services/favorites';
 import JourneyMap from '../components/JourneyMap.vue';
 import StreetLegDetails from '../components/StreetLegDetails.vue';
 import StationNameBadge from '../components/StationNameBadge.vue';
@@ -108,6 +110,7 @@ const responseResult = ref<WalkingJourneyResult>();
 const selectedChoiceId = ref<string>();
 const choices = computed(() => responseResult.value ? journeyChoices(responseResult.value) : []);
 const result = computed(() => responseResult.value ? selectedJourney(responseResult.value, selectedChoiceId.value) : undefined);
+const tripQuery = computed(() => route.fullPath.split('#', 1)[0]?.split('?').slice(1).join('?') ?? '');
 const finalLeg = computed(() => result.value?.legs[result.value.legs.length - 1]);
 const arrivalRailStyle = computed(() => itineraryRailStyle('#000000', finalLeg.value
   ? snapshot.value?.data.lines.find(line => line.id === finalLeg.value!.lineId)?.color ?? '#000000' : undefined));
@@ -273,7 +276,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeading title="سفر جدید" description="مقایسه مسیرها با پیاده‌روی، انتظار قطار و تعویض خط" />
+  <PageHeading title="سفر جدید" description="مقایسه مسیرها با پیاده‌روی، انتظار قطار و تعویض خط">
+    <template v-if="from && to && tripQuery" #actions>
+      <FavoriteButton :key="tripQuery" :target="{ favoriteType: FavoriteType.Navigation, detailedJson: tripQuery }" />
+    </template>
+  </PageHeading>
   <details class="card trip-plan">
     <summary class="plan-summary">
       <span class="plan-heading"><strong>برنامه سفر</strong>

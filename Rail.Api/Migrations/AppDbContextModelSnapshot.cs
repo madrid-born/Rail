@@ -333,6 +333,48 @@ namespace Rail.Api.Migrations
                     b.ToTable("AspNetUsers", "Identity");
                 });
 
+            modelBuilder.Entity("Rail.Api.Models.Favorite", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool?>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("DateOfCreation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("DetailedJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("FavoriteType")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ItemId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "FavoriteType");
+
+                    b.ToTable("Favorites", "app", t =>
+                        {
+                            t.HasCheckConstraint("CK_Favorites_Item", "([FavoriteType] = 1 AND [ItemId] IS NOT NULL AND [DetailedJson] IS NULL) OR ([FavoriteType] = 2 AND [ItemId] IS NULL AND [DetailedJson] IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Rail.Api.Models.Holiday", b =>
                 {
                     b.Property<int>("Id")

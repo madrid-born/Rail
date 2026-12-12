@@ -14,8 +14,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page-heading">
-    <h1>{{ title }}</h1>
-    <p v-if="description !== undefined || $slots.description"><slot name="description">{{ description }}</slot></p>
+  <div class="page-heading" :class="{ 'heading-with-actions': $slots.actions }">
+    <div>
+      <h1>{{ title }}</h1>
+      <p v-if="description !== undefined || $slots.description"><slot name="description">{{ description }}</slot></p>
+    </div>
+    <slot name="actions" />
   </div>
 </template>
+
+<style scoped>
+.heading-with-actions { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.heading-with-actions > :first-child { min-width: 0; }
+</style>
