@@ -1,4 +1,5 @@
 ﻿using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
@@ -9,11 +10,14 @@ namespace Rail.Maui;
 [Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTop,
     ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode |
                            ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+[IntentFilter(new[] { Intent.ActionView }, Categories = new[] { Intent.CategoryDefault, Intent.CategoryBrowsable },
+    DataScheme = "https", DataHost = StationLinks.Host, DataPathPrefix = StationLinks.Prefix, AutoVerify = true)]
 public class MainActivity : MauiAppCompatActivity
 {
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        if (savedInstanceState is null) OpenStationIntent(Intent);
 
         // MAUI already lays out edge to edge. Older Android versions also need
         // permission to draw into the screen area around a display cutout.
@@ -24,6 +28,17 @@ public class MainActivity : MauiAppCompatActivity
             attributes.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
             window.Attributes = attributes;
         }
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        OpenStationIntent(intent);
+    }
+
+    private static void OpenStationIntent(Intent? intent)
+    {
+        if (intent?.Action == Intent.ActionView) StationLinks.Receive(intent.DataString);
     }
 
     protected override void OnResume()

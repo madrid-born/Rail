@@ -77,6 +77,12 @@
         <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     </PropertyGroup>
 
+    <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' Or
+                          $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
+        <CustomEntitlements Include="com.apple.developer.associated-domains"
+                            Type="StringArray" Value="applinks:railapi.kofi.rest" />
+    </ItemGroup>
+
     <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
         <RailIosGoogleServicesPlist Condition="'$(RailIosGoogleServicesPlist)' == ''">$(MSBuildProjectDirectory)/Platforms/iOS/GoogleService-Info.plist</RailIosGoogleServicesPlist>
         <RailIosApsEnvironment Condition="'$(RailIosApsEnvironment)' == '' And '$(Configuration)' == 'Release'">production</RailIosApsEnvironment>

@@ -1,6 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 
-#if WINDOWS
+#if WINDOWS || IOS || MACCATALYST
 using Microsoft.Maui.LifecycleEvents;
 #endif
 
@@ -38,6 +38,16 @@ public static class MauiProgram
                 if (page.ConfirmExit()) { allowClose = true; window.DispatcherQueue.TryEnqueue(window.Close); }
             };
         })));
+#elif IOS || MACCATALYST
+        builder.ConfigureLifecycleEvents(events => events.AddiOS(ios =>
+        {
+            ios.FinishedLaunching((application, _) =>
+            {
+                StationLinks.Receive(application.UserActivity?.WebPageUrl?.AbsoluteString);
+                return true;
+            });
+            ios.ContinueUserActivity((_, activity, _) => StationLinks.Receive(activity.WebPageUrl?.AbsoluteString));
+        }));
 #endif
 
 #if DEBUG

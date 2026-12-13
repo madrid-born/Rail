@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallow
 import { RouterLink, useRoute } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import FavoriteButton from '../components/FavoriteButton.vue';
+import ShareStationButton from '../components/ShareStationButton.vue';
 import { FavoriteType } from '../services/favorites';
 import EmptyState from '../components/EmptyState.vue';
 import StationNeighborhood from '../components/StationNeighborhood.vue';
@@ -174,8 +175,13 @@ watch(canContribute, async (visible, wasVisible) => {
   <EmptyState v-else-if="!station" icon="stations" title="ایستگاه پیدا نشد" description="از فهرست ایستگاه‌ها یک ایستگاه را انتخاب کنید." />
   <template v-else>
     <PageHeading class="station-heading" :title="station.nameFa" :description="station.nameEn" :color="lineColor">
-      <template v-if="station.id === stationId && /^[1-9]\d*$/.test(stationId)" #actions>
-        <FavoriteButton :key="stationId" :target="{ favoriteType: FavoriteType.Station, itemId: Number(stationId) }" />
+      <template v-if="station.id === stationId" #actions>
+        <div class="station-actions">
+          <FavoriteButton v-if="/^[1-9]\d*$/.test(stationId)" :key="stationId"
+            :target="{ favoriteType: FavoriteType.Station, itemId: Number(stationId) }" />
+          <ShareStationButton :key="`share-${stationId}-${selectedLineId}`" :station-id="stationId"
+            :line-id="selectedLineId" :station-name="station.nameFa" />
+        </div>
       </template>
     </PageHeading>
     <section v-if="canContribute" class="card contribution" aria-labelledby="contribution-title">
@@ -256,6 +262,17 @@ watch(canContribute, async (visible, wasVisible) => {
 
 <style scoped>
 .station-heading :deep(h1) { font-size: clamp(26px, 3.6vw, 36px); overflow-wrap: anywhere; }
+.station-actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 20px;
+  margin-inline-end: max(0px, calc((100vw - 1120px) / 2 + 32px - clamp(8px, 1.2vw, 16px)));
+}
+.station-actions :deep(.favorite-action) { margin-top: 0; }
+@media (max-width: 600px) {
+  .station-actions { margin-inline-end: max(0px, calc(20px - clamp(8px, 1.2vw, 16px))); }
+}
 .contribution { display: grid; justify-items: start; margin-block-end: 22px; }
 .contribution h2 { font-size: 17px; margin: 0; }
 .contribution .button { justify-self: stretch; text-align: center; }

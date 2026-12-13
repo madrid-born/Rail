@@ -37,6 +37,29 @@ public partial class MainPage : ContentPage
 #endif
     }
 
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        StationLinks.Received += NotifyStationLink;
+        NotifyStationLink();
+    }
+
+    protected override void OnDisappearing()
+    {
+        StationLinks.Received -= NotifyStationLink;
+        base.OnDisappearing();
+    }
+
+    private void NotifyStationLink()
+    {
+        if (RailWebView.Handler is null || developmentWebView is not null) return;
+        Dispatcher.Dispatch(async () =>
+        {
+            try { await RailWebView.EvaluateJavaScriptAsync("window.dispatchEvent(new Event('rail:station-link'))"); }
+            catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); }
+        });
+    }
+
     private void ConfigureWebView(View view)
     {
         var platform = view.Handler?.PlatformView;

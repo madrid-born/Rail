@@ -6,6 +6,25 @@ namespace Rail.Maui;
 public sealed class AuthenticationBridge
 {
     internal const string GoogleCallbackScheme = "rail-app-auth";
+
+    public string? TakePendingStationLink() => StationLinks.TakePendingPath();
+
+    public Task<bool> ShareStationLink(string address, string title)
+    {
+        if (StationLinks.GetStationPath(address) is null)
+            throw new ArgumentException("Invalid station link.", nameof(address));
+
+        return MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+#if WINDOWS
+            await Clipboard.Default.SetTextAsync(address);
+            return true;
+#else
+            await Share.Default.RequestAsync(new ShareTextRequest { Uri = address, Title = title });
+            return false;
+#endif
+        });
+    }
 #if !WINDOWS
     private CancellationTokenSource? googleAuthentication;
     private string? googleSessionId;
