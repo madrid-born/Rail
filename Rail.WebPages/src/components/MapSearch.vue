@@ -24,7 +24,7 @@ const iconPaths = {
   landmark: 'M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0ZM12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
 };
 const input = ref<HTMLInputElement>();
-const query = ref('');
+const query = defineModel<string>({ default: '' });
 const open = ref(false);
 const active = ref(-1);
 const loading = ref(false);

@@ -43,6 +43,11 @@ const { user, ready } = useAuth();
     </RouterLink>
     <RouterLink v-else :to="{ name: 'login' }" class="button">ورود / ساخت حساب</RouterLink>
   </section>
+  <section class="card contribution-card" aria-labelledby="feedback-title">
+    <h2 id="feedback-title">گزارش مشکل و پیشنهاد</h2>
+    <RouterLink class="button" :to="{ name: 'feedback' }">ارسال گزارش</RouterLink>
+    <RouterLink class="button" :to="{ name: 'feedback-history' }">پیگیری گزارش‌ها</RouterLink>
+  </section>
   <section class="card contribution-card" aria-labelledby="contribute-title">
     <h2 id="contribute-title">جمع آوری داده</h2>
     <RouterLink class="button" :to="{ name: 'contribution-stations' }">انتخاب ایستگاه</RouterLink>

@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import EmptyState from '../components/EmptyState.vue';
 import StationLine from '../components/StationLine.vue';
+import ReportFlag from '../components/ReportFlag.vue';
 import { checkNetworkCache, useNetworkCache } from '../services/network';
 import { useMapPreferences } from '../services/mapPreferences';
 import { stationDirectory } from '../services/stationDirectory';
@@ -27,7 +28,12 @@ const lineColor = (color?: string) => /^#[\da-f]{6}$/i.test(color ?? '') ? color
 </script>
 
 <template>
-  <PageHeading title="ایستگاه‌ها" description="یک خط را باز کنید تا ایستگاه‌ها و تقاطع‌های آن را ببینید." />
+  <PageHeading title="ایستگاه‌ها" description="یک خط را باز کنید تا ایستگاه‌ها و تقاطع‌های آن را ببینید.">
+    <template #actions>
+      <ReportFlag :area="words.length ? 'station' : 'network'" screen="فهرست ایستگاه‌ها و خطوط"
+        :context="{ query: query.trim() }" label="گزارش مشکل فهرست ایستگاه‌ها و خطوط" />
+    </template>
+  </PageHeading>
   <form class="station-search" role="search" @submit.prevent>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
     <input v-model="query" type="search" dir="rtl" aria-label="نام ایستگاه" placeholder="نام ایستگاه" autocomplete="off" spellcheck="false" />

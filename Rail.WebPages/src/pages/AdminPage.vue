@@ -8,7 +8,7 @@ import { useAuth } from '../services/auth';
 const router = useRouter();
 const route = useRoute();
 const { isAdmin, user } = useAuth();
-const tools = ['admin-notices', 'admin-push', 'admin-metro-data', 'admin-contributions']
+const tools = ['admin-feedback', 'admin-notices', 'admin-push', 'admin-metro-data', 'admin-contributions']
   .map(name => ({ name, title: router.resolve({ name }).meta.title }));
 watch(isAdmin, allowed => {
   if (!allowed) void router.replace({ name: 'settings' });

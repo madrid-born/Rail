@@ -3,6 +3,7 @@ import { LngLat } from 'maplibre-gl';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
+import ReportFlag from '../components/ReportFlag.vue';
 import StationNameBadge from '../components/StationNameBadge.vue';
 import { apiBase } from '../services/api';
 import { currentPosition } from '../services/mapLocation';
@@ -72,7 +73,12 @@ onBeforeUnmount(() => lifetime.abort());
 </script>
 
 <template>
-  <PageHeading title="جمع آوری داده" />
+  <PageHeading title="جمع آوری داده">
+    <template #actions>
+      <ReportFlag area="station" screen="فهرست ایستگاه‌های مشارکت" :context="{ query: query.trim() }"
+        label="گزارش اطلاعات نادرست فهرست مشارکت" />
+    </template>
+  </PageHeading>
   <form role="search" @submit.prevent>
     <input v-model="query" class="station-search" type="search" aria-label="نام ایستگاه" placeholder="جستجوی ایستگاه" autocomplete="off" spellcheck="false">
   </form>

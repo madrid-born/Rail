@@ -5,6 +5,8 @@ import PageHeading from '../components/PageHeading.vue';
 import RouteTodayTrains from '../components/RouteTodayTrains.vue';
 import { checkNetworkCache, useNetworkCache } from '../services/network';
 import { stationDirectory } from '../services/stationDirectory';
+import { tehranDate } from '../services/routeSchedule';
+import ReportFlag from '../components/ReportFlag.vue';
 
 const props = defineProps<{ routeId: string }>();
 const { snapshot, failed } = useNetworkCache();
@@ -28,7 +30,13 @@ const description = computed(() => {
 </script>
 
 <template>
-  <PageHeading title="قطارهای امروز" :description="description" />
+  <PageHeading title="قطارهای امروز" :description="description">
+    <template #actions>
+      <ReportFlag area="timetable" screen="قطارهای امروز" :context="{
+        routeId: props.routeId, line: line?.nameFa, lineId: line?.id.toString(), dateTime: tehranDate(Date.now()),
+      }" label="گزارش مشکل زمان‌بندی" />
+    </template>
+  </PageHeading>
   <EmptyState v-if="failed && !network" icon="stations" title="اطلاعات دریافت نشد" description="اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.">
     <button class="button" type="button" @click="checkNetworkCache()">تلاش دوباره</button>
   </EmptyState>

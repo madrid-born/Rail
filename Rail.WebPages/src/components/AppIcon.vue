@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { PageName } from '../navigation';
 
-type IconName = PageName | 'heart' | 'share';
+type IconName = PageName | 'heart' | 'share' | 'flag';
 defineProps<{ name: IconName }>();
 
 const paths: Record<IconName, string[]> = {
+  flag: ['M5 21V4m0 1c5-5 9 4 15 0v11c-6 4-10-5-15 0'],
   heart: ['M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z'],
   share: ['M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0m3-1.5 7-4m-7 7 7 4M15 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0'],
   map: ['m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2Z', 'M9 3v16M15 5v16'],

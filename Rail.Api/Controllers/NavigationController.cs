@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Rail.Api.Models;
@@ -25,7 +27,8 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         [FromQuery, RegularExpression("^(departAt|arriveBy)$")] string timeMode = "departAt",
         [FromQuery, RegularExpression("^(walk|car|motorcycle)$")] string accessMode = "walk",
         [FromQuery, RegularExpression("^(walk|car|motorcycle)$")] string exitMode = "walk",
-        [FromQuery, MaxLength(8)] string[]? viaStationIds = null)
+        [FromQuery, MaxLength(8)] string[]? viaStationIds = null,
+        [FromQuery, StringLength(64)] string? replayAsOf = null)
     {
         viaStationIds = (viaStationIds ?? []).Select(id => id.Trim()).Distinct().ToArray();
         if (viaStationIds.Length > 8 || viaStationIds.Any(id => string.IsNullOrEmpty(id) || id.Length > 100))
@@ -34,6 +37,16 @@ public sealed class NavigationController(AppDbContext db, JourneyPlanner planner
         const int searchWindowSeconds = 24 * 60 * 60;
         var stationLegBudget = maxWalkMinutes * 60 ?? searchWindowSeconds;
         var now = TehranTime.Now(clock);
+        if (replayAsOf is not null)
+        {
+            var authentication = await HttpContext.AuthenticateAsync(IdentityConstants.BearerScheme);
+            if (authentication.Principal is null) return Unauthorized();
+            if (!authentication.Principal.IsInRole(AppNotices.AdminRole)) return Forbid(IdentityConstants.BearerScheme);
+            if (string.IsNullOrWhiteSpace(dateTime) || !TehranTime.TryParse(replayAsOf, out var reference) ||
+                reference.Year is < 2000 or > 2100)
+                return BadRequest(new ProblemDetails { Detail = "Use a valid Tehran trip time and replay reference time." });
+            now = reference.DateTime;
+        }
         var requested = now;
         if (!string.IsNullOrWhiteSpace(dateTime))
         {

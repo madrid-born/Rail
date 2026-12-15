@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import { AuthError, authRequest, googleLogin, login, switchSession, useAuth } from '../services/auth';
+import { reportLink } from '../services/feedback';
 
 const route = useRoute();
 const router = useRouter();
@@ -206,6 +207,7 @@ async function confirmSwitch() {
           {{ registering ? 'حساب دارید؟' : recovering ? 'رمز عبور را به یاد آوردید؟' : 'حساب ندارید؟' }}
           <RouterLink :to="{ name: registering || recovering ? 'login' : 'register', query: authQuery }">{{ registering || recovering ? 'ورود' : 'ساخت حساب' }}</RouterLink>
         </p>
+        <RouterLink class="auth-link" :to="reportLink('bug', 'account', title)">گزارش مشکل حساب و ورود</RouterLink>
       </template>
     </section>
   </div>

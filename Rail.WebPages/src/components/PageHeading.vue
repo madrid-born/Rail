@@ -26,4 +26,5 @@ onBeforeUnmount(() => {
 <style scoped>
 .heading-with-actions { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .heading-with-actions > :first-child { min-width: 0; }
+.heading-with-actions > :deep(.report-flag) { margin-block-start: 12px; }
 </style>

@@ -207,7 +207,7 @@ public class AppNoticesTests
         public string? MinimumSupportedVersion { get; init; }
     }
 
-    private sealed class NoticeHost : WebApplicationFactory<Program>
+    internal sealed class NoticeHost(bool disableStreetRouting = false) : WebApplicationFactory<Program>
     {
         private const string Password = "Rail-notices-Test1!";
         private readonly string database = Guid.NewGuid().ToString();
@@ -228,6 +228,7 @@ public class AppNoticesTests
                 services.RemoveAll<DbContextOptions<AppDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
                 services.AddDbContext<AppDbContext>(options => options.UseInMemoryDatabase(database));
+                if (disableStreetRouting) services.RemoveAll<StreetRouting>();
             });
         }
 
@@ -264,7 +265,7 @@ public class AppNoticesTests
         }
     }
 
-    private sealed class NoticeClock : TimeProvider
+    internal sealed class NoticeClock : TimeProvider
     {
         private TimeSpan offset;
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + offset;

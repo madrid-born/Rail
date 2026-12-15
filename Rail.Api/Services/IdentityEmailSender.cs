@@ -29,6 +29,10 @@ public sealed class IdentityEmailSender(IOptions<SmtpOptions> options, ILogger<I
     public Task SendPasswordResetCodeAsync(ApplicationUser user, string email, string resetCode) =>
         SendAsync(email, "Reset your Rail password", $"Your password reset code is: {resetCode}");
 
+    public Task SendFeedbackNotificationAsync(string email, Guid reportId) =>
+        SendAsync(email, "پاسخ به گزارش شما در Rail",
+            $"به گزارش {reportId:D} پاسخ داده شد. برای دیدن پاسخ، کد پیگیری خود را در بخش «گزارش مشکل و پیشنهاد» در Rail وارد کنید.");
+
     private async Task SendAsync(string email, string subject, string body)
     {
         var settings = options.Value;

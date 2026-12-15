@@ -13,6 +13,7 @@ import { parseMapPoint, type MapPoint } from '../services/journey';
 import { installMapStationSelection } from '../services/mapStationSelection';
 import { installMapLongPress } from '../services/mapLongPress';
 import type { MapSearchResult } from '../services/mapSearch';
+import ReportFlag from '../components/ReportFlag.vue';
 
 const container = ref<HTMLDivElement>();
 const router = useRouter();
@@ -40,6 +41,7 @@ const selectedPoint = ref<MapPoint | undefined>(editingPoint.value ? parseMapPoi
 const selectedDestination = ref<MapPoint | undefined>(editingPoint.value ? undefined : mapTripSelection.value.to);
 const choosingDestination = ref(false);
 const selectedStationId = ref<string | undefined>(editingPoint.value ? undefined : mapTripSelection.value.stationId);
+const mapSearchQuery = ref('');
 const destinationStationId = ref<string | undefined>(editingPoint.value ? undefined : mapTripSelection.value.destinationStationId);
 let pin: Marker | undefined;
 let destinationPin: Marker | undefined;
@@ -367,7 +369,9 @@ onBeforeUnmount(() => {
         aria-haspopup="dialog" :aria-expanded="filtersOpen" @click="showFilters">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8Z" /></svg>
       </button>
-      <MapSearch :get-center="getMapCenter" :network="snapshot?.data" @select="showSearchResult" />
+      <MapSearch v-model="mapSearchQuery" :get-center="getMapCenter" :network="snapshot?.data" @select="showSearchResult" />
+      <ReportFlag class="map-report" area="map" screen="نقشه و جست‌وجو"
+        :context="{ query: mapSearchQuery }" label="گزارش اطلاعات نادرست نقشه" />
     </div>
     <dialog ref="locationSettings" class="location-settings" aria-labelledby="location-settings-title">
       <h2 id="location-settings-title">روشن کردن موقعیت‌یاب</h2>
@@ -411,6 +415,7 @@ onBeforeUnmount(() => {
 .point-selection .text-button { position: absolute; inset-inline-end: 16px; top: 4px; font-size: 12px; }
 .point-selection strong { padding-inline-end: 32px; }
 .station-details { font-size: 13px; color: var(--teal); text-align: center; padding: 6px; }
+.map-report { inline-size: 46px; block-size: 46px; }
 .map-notices { position: absolute; z-index: 1; top: 70px; right: calc(12px + env(safe-area-inset-right, 0px)); left: calc(50px + env(safe-area-inset-left, 0px)); display: grid; justify-items: start; gap: 6px; pointer-events: none; }
 .map-message, .map-location-message { max-width: 100%; padding: 6px 12px; border-radius: 12px; background: var(--glass); color: var(--ink); pointer-events: auto; }
 .location-settings { width: min(360px, calc(100% - 32px)); padding: 20px 24px; border: 1px solid var(--border); border-radius: 22px; background: var(--canvas); color: var(--ink); }

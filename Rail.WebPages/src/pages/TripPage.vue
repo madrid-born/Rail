@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
+import ReportFlag from '../components/ReportFlag.vue';
 import FavoriteButton from '../components/FavoriteButton.vue';
 import { FavoriteType } from '../services/favorites';
 import JourneyMap from '../components/JourneyMap.vue';
@@ -21,6 +22,8 @@ import { apiBase } from '../services/api';
 import { addStreetPaths, journeyGraph, intermediateStations, nearestStation, parseMapPoint } from '../services/journey';
 import { gregorianToJalali } from '../services/jalaliDate';
 import type { JourneyLeg, WalkingJourneyResult, TravelMode } from '../services/journey';
+import { feedbackTripLink } from '../services/feedbackTrip';
+import { authenticatedFetch } from '../services/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -54,6 +57,8 @@ function planQuery() {
   delete query.transferMinutes;
   delete query.dateTime;
   delete query.viaStationIds;
+  delete query.replayAsOf;
+  delete query.choice;
   return { ...query, ...(timeMode.value === 'now' ? {} : { dateTime: `${selectedDate.value}T${selectedTime.value}` }), timeMode: timeMode.value === 'now' ? 'departAt' : timeMode.value,
     accessMode: accessMode.value, exitMode: exitMode.value,
     ...(viaStationIds.value.length ? { viaStationIds: viaStationIds.value } : {}) };
@@ -87,7 +92,7 @@ function swapEndpoints() {
 }
 
 watch(() => route.query, query => {
-  if (!from.value || !to.value) return;
+  if (!from.value || !to.value || query.replayAsOf) return;
   const previous = mapTripSelection.value;
   const fromKey = from.value.join(',');
   const toKey = to.value.join(',');
@@ -110,6 +115,30 @@ const responseResult = ref<WalkingJourneyResult>();
 const selectedChoiceId = ref<string>();
 const choices = computed(() => responseResult.value ? journeyChoices(responseResult.value) : []);
 const result = computed(() => responseResult.value ? selectedJourney(responseResult.value, selectedChoiceId.value) : undefined);
+const executionTime = ref('');
+const replayAsOf = computed(() => typeof route.query.replayAsOf === 'string' ? route.query.replayAsOf : undefined);
+const reportedTrip = computed(() => {
+  const asOf = result.value?.requestedAtLocal ?? replayAsOf.value ?? executionTime.value;
+  const requestedTime = result.value?.requestedTimeLocal ??
+    (typeof route.query.dateTime === 'string' ? route.query.dateTime : asOf);
+  return feedbackTripLink(route.query, { asOf, requestedTime, choice: result.value?.id });
+});
+const reportedTripContext = computed(() => {
+  const active = result.value;
+  const via = route.query.viaStationIds;
+  const stops = active?.viaStationIds ?? (Array.isArray(via) ? via : [via]);
+  return {
+    from: fromPlace.value, to: toPlace.value,
+    via: stops.filter((id): id is string => typeof id === 'string').map(stationName).join('، '),
+    dateTime: active?.requestedTimeLocal ??
+      (typeof route.query.dateTime === 'string' ? route.query.dateTime : executionTime.value),
+    timeMode: (active?.timeMode ?? route.query.timeMode) === 'arriveBy' ? 'زمان رسیدن' : 'زمان حرکت',
+    access: modeLabel(active?.accessMode ?? String(route.query.accessMode ?? 'walk')),
+    exit: modeLabel(active?.exitMode ?? String(route.query.exitMode ?? 'walk')),
+  };
+});
+const replayChoiceMissing = computed(() => replayAsOf.value && responseResult.value && typeof route.query.choice === 'string' &&
+  !choices.value.some(choice => choice.id === route.query.choice));
 const tripQuery = computed(() => route.fullPath.split('#', 1)[0]?.split('?').slice(1).join('?') ?? '');
 const finalLeg = computed(() => result.value?.legs[result.value.legs.length - 1]);
 const arrivalRailStyle = computed(() => itineraryRailStyle('#000000', finalLeg.value
@@ -210,6 +239,7 @@ async function search() {
   responseResult.value = undefined;
   selectedChoiceId.value = undefined;
   error.value = '';
+  executionTime.value = '';
   loading.value = false;
   if (!from.value || !to.value) { error.value = 'مبدأ و مقصد را روی نقشه انتخاب کنید.'; request = undefined; return; }
   loading.value = true;
@@ -224,8 +254,12 @@ async function search() {
     }
     const via = route.query.viaStationIds;
     for (const id of Array.isArray(via) ? via : [via]) if (typeof id === 'string' && id) query.append('viaStationIds', id);
+    if (replayAsOf.value) query.set('replayAsOf', replayAsOf.value);
     timeout = setTimeout(() => current.abort(), 60_000);
-    const response = await fetch(`${apiBase}/api/navigation/walking-journeys?${query}`, { signal: current.signal, cache: 'no-store', headers: { Accept: 'application/json' } });
+    const path = `/api/navigation/walking-journeys?${query}`;
+    const options: RequestInit = { signal: current.signal, cache: 'no-store', headers: { Accept: 'application/json' } };
+    executionTime.value = new Date().toISOString();
+    const response = replayAsOf.value ? await authenticatedFetch(path, options) : await fetch(`${apiBase}${path}`, options);
     if (response.status === 404) throw new Error('no-route');
     if (response.status === 400) {
       const problem = await response.json().catch(() => null);
@@ -235,8 +269,8 @@ async function search() {
     const data: WalkingJourneyResult = await response.json();
     if (!current.signal.aborted) {
       responseResult.value = data;
-      selectedChoiceId.value = selectedJourney(data, selectedChoiceId.value).id;
-      cacheTrip(cacheKey, data, selectedChoiceId.value);
+      selectedChoiceId.value = selectedJourney(data, typeof route.query.choice === 'string' ? route.query.choice : undefined).id;
+      if (!replayAsOf.value) cacheTrip(cacheKey, data, selectedChoiceId.value);
     }
   } catch (failure) {
     if (request === current) {
@@ -260,7 +294,7 @@ watch(selectedChoiceId, id => {
 watch(() => route.fullPath, () => {
   if (route.name !== 'new-trip') return;
   syncControls();
-  const saved = cachedTrip(route.fullPath);
+  const saved = replayAsOf.value ? undefined : cachedTrip(route.fullPath);
   if (!saved) {
     void search();
     return;
@@ -278,7 +312,11 @@ onBeforeUnmount(() => {
 <template>
   <PageHeading title="سفر جدید" description="مقایسه مسیرها با پیاده‌روی، انتظار قطار و تعویض خط">
     <template v-if="from && to && tripQuery" #actions>
-      <FavoriteButton :key="tripQuery" :target="{ favoriteType: FavoriteType.Navigation, detailedJson: tripQuery }" />
+      <div class="trip-heading-actions">
+        <ReportFlag area="trip" screen="مسیریابی سفر" :trip-link="reportedTrip"
+          :context="reportedTripContext" label="گزارش مشکل مسیر یا زمان سفر" />
+        <FavoriteButton v-if="!replayAsOf" :key="tripQuery" :target="{ favoriteType: FavoriteType.Navigation, detailedJson: tripQuery }" />
+      </div>
     </template>
   </PageHeading>
   <details class="card trip-plan">
@@ -371,6 +409,7 @@ onBeforeUnmount(() => {
     <p v-if="choices.length < 4" class="map-note">{{ (choices.length - 1).toLocaleString('fa-IR') }} مسیر جایگزین برای زمان و شرایط انتخابی در دسترس است.</p>
   </details>
   <p v-if="loading" class="card" role="status">در حال یافتن بهترین مسیر…</p>
+  <p v-if="replayChoiceMissing" class="card" role="status">مسیر انتخاب‌شدهٔ گزارش در نتایج فعلی پیدا نشد. بهترین مسیر فعلی نمایش داده می‌شود.</p>
   <section v-if="error" class="card" role="alert">
     <p>{{ error }}</p>
     <button v-if="error !== pastTripTimeMessage" class="text-button" @click="search()">تلاش دوباره</button>
@@ -440,6 +479,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.trip-heading-actions { display: flex; align-items: flex-start; gap: 8px; margin-block-start: 20px; }
+.trip-heading-actions :deep(.favorite-action) { margin-top: 0; }
+.trip-heading-actions :deep(.report-flag) { inline-size: 46px; block-size: 46px; border-radius: 14px; }
 .intermediate-stations { margin-block: 8px; font-size: 13px; }
 .intermediate-stations summary { color: var(--teal); cursor: pointer; min-height: 36px; padding-block: 4px; }
 .intermediate-stations ol { list-style: none; display: grid; justify-items: start; gap: 8px; padding: 4px 0; margin: 0; }

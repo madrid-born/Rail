@@ -6,6 +6,7 @@ import type { MetroLine, MetroRoute, Station } from '../services/network';
 import type { BoardTrip } from '../services/stationBoard';
 import { arrivalLabel, timeLabel, trainLocation } from '../services/stationBoard';
 import { tehranDate } from '../services/routeSchedule';
+import ReportFlag from './ReportFlag.vue';
 import StationNameBadge from './StationNameBadge.vue';
 
 const props = defineProps<{ trip?: BoardTrip; at?: string; route?: MetroRoute; stationId?: string;
@@ -69,7 +70,15 @@ const isPast = (at: string) => Date.parse(at) < Date.parse(props.at ?? '');
     <template v-if="trip && at">
       <header>
         <h2 :id="titleId">قطار به سمت {{ name(trip.directionStationId) }}</h2>
-        <button type="button" class="text-button" autofocus @click="dialog?.close()">بستن</button>
+        <div class="journey-actions">
+          <ReportFlag area="timetable" screen="جزئیات قطار" :context="{
+            tripId: trip.id.toString(), routeId: trip.routeId, lineId: trip.lineId.toString(),
+            line: lines?.find(line => line.id === trip?.lineId)?.nameFa, stationId,
+            station: stationId ? name(stationId) : undefined, direction: name(trip.directionStationId),
+            dateTime: `${tehranDate(at)} ${timeLabel(at)}`, detail: trip.serviceDate,
+          }" label="گزارش مشکل این قطار" @click.left.exact="dialog?.close()" />
+          <button type="button" class="text-button" autofocus @click="dialog?.close()">بستن</button>
+        </div>
       </header>
       <div ref="body" class="journey-body">
       <p v-if="loading" role="status">در حال دریافت زمان توقف‌ها…</p>
@@ -105,6 +114,7 @@ const isPast = (at: string) => Date.parse(at) < Date.parse(props.at ?? '');
 </template>
 
 <style scoped>
+.journey-actions { display: flex; flex: none; align-items: center; gap: 8px; }
 .journey { width: min(640px, calc(100% - 24px)); max-height: 85dvh; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 22px; background: var(--canvas); color: var(--ink); }
 .journey[open] { display: flex; flex-direction: column; }
 .journey-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px 24px; }

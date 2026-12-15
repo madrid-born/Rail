@@ -5,12 +5,15 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { StationDetails } from '../services/stationDetails';
 import { entranceAccessIcons } from '../services/stationContributions';
 
-const props = defineProps<{ station: Pick<StationDetails, 'id' | 'latitude' | 'longitude' | 'entrances'>; canContribute?: boolean; selectable?: boolean }>();
+const props = defineProps<{ station: Pick<StationDetails, 'id' | 'latitude' | 'longitude' | 'entrances'>;
+  canContribute?: boolean; selectable?: boolean }>();
 const emit = defineEmits<{ select: [code: string] }>();
 type Entrance = StationDetails['entrances'][number];
 const container = ref<HTMLDivElement>();
 const loading = ref(false);
 const failed = ref(false);
+const selectedEntranceCode = ref<string>();
+const selectedEntrance = computed(() => props.station.entrances.find(entrance => entrance.code === selectedEntranceCode.value));
 const mappedEntrances = computed(() => props.station.entrances.filter(entrance =>
   entrance.longitude !== null && entrance.latitude !== null));
 const unlocatedEntrances = computed(() => props.station.entrances.filter(entrance =>
@@ -108,11 +111,12 @@ async function openMap() {
     for (const entrance of mappedEntrances.value) {
       if (entrance.longitude === null || entrance.latitude === null) continue;
       const location: [number, number] = [entrance.longitude, entrance.latitude];
-      const pin = document.createElement(props.selectable ? 'button' : 'div');
-      if (pin instanceof HTMLButtonElement) {
-        pin.type = 'button';
-        pin.addEventListener('click', () => emit('select', entrance.code));
-      }
+      const pin = document.createElement('button');
+      pin.type = 'button';
+      pin.addEventListener('click', () => {
+        if (props.selectable) emit('select', entrance.code);
+        else selectedEntranceCode.value = entrance.code;
+      });
       pin.className = 'entrance-pin';
       pin.textContent = displayCode(entrance.code);
       pin.setAttribute('aria-label', `ورودی ${displayCode(entrance.code)}`);
@@ -144,6 +148,9 @@ onBeforeUnmount(() => { attempt++; clearTimeout(loadTimeout); map?.remove(); });
   <section class="card station-entrances" aria-labelledby="station-entrances-title">
     <h2 id="station-entrances-title">ورودی‌ها</h2>
     <div v-if="mappedEntrances.length" ref="container" class="entrances-map" :aria-busy="loading"></div>
+    <div v-if="selectedEntrance && !selectable" class="entrance-heading">
+      <strong>ورودی {{ displayCode(selectedEntrance.code) }}</strong>
+    </div>
     <p v-if="loading" role="status">در حال بارگذاری نقشه…</p>
     <p v-else-if="failed" role="status">نقشه بارگذاری نشد. <button class="text-button" type="button" @click="openMap">تلاش دوباره</button></p>
     <p v-if="!station.entrances.length">اطلاعات ورودی‌های این ایستگاه هنوز ثبت نشده است.</p>
@@ -161,6 +168,7 @@ onBeforeUnmount(() => { attempt++; clearTimeout(loadTimeout); map?.remove(); });
 </template>
 
 <style scoped>
+.entrance-heading { margin-block: 4px 8px; }
 .station-entrances { margin-block-start: 22px; }
 .contribute-link { display: flex; width: fit-content; margin: 12px auto 0; }
 .entrances-map { min-width: 0; height: clamp(260px, 52vh, 500px); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }

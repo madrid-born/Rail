@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
+import ReportFlag from '../components/ReportFlag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import StationNameBadge from '../components/StationNameBadge.vue';
 import PlatformTrainDiagram from '../components/PlatformTrainDiagram.vue';
@@ -95,6 +96,13 @@ function lineColor(color: string) {
   <p v-else-if="!options" class="card" role="status">در حال دریافت اطلاعات ایستگاه…</p>
   <template v-else>
     <PageHeading :title="title">
+      <template #actions>
+        <ReportFlag area="station" screen="همکاری در تکمیل داده‌های ایستگاه" :context="{
+          stationId, station: options.stationNameFa, detail: title, line: configuration?.lineNameFa,
+          lineId: configuration?.lineId.toString(), routeId: configuration?.routeId?.toString(),
+          featureIds: configuration?.id.toString(), direction: configuration?.directionNameFa,
+        }" label="گزارش اطلاعات نادرست در مشارکت ایستگاه" />
+      </template>
       <template #description>
         <RouterLink :to="{ name: 'specific-station', params: { stationId } }">
           <StationNameBadge :name="options.stationNameFa" :line-ids="stationLineIds" :line-colors="stationLineColors" />

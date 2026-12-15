@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
+import ReportFlag from '../components/ReportFlag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import StationNameBadge from '../components/StationNameBadge.vue';
 import { useAuth } from '../services/auth';
@@ -38,7 +39,11 @@ const trips = computed(() => items.value.filter(item => item.favoriteType === Fa
 </script>
 
 <template>
-  <PageHeading title="ذخیره‌شده‌ها" description="جای ایستگاه‌ها و سفرهای مورد علاقهٔ شما" />
+  <PageHeading title="ذخیره‌شده‌ها" description="جای ایستگاه‌ها و سفرهای مورد علاقهٔ شما">
+    <template v-if="ready && user" #actions>
+      <ReportFlag area="other" screen="ذخیره‌شده‌ها" label="گزارش اطلاعات نادرست ذخیره‌شده‌ها" />
+    </template>
+  </PageHeading>
   <p v-if="!ready || loading" class="card" role="status">در حال دریافت ذخیره‌شده‌ها…</p>
   <EmptyState v-else-if="!user" icon="saved" title="وارد حساب شوید" description="برای ذخیره و مشاهدهٔ ایستگاه‌ها و مسیرهای خود وارد حساب شوید.">
     <RouterLink class="button" :to="{ name: 'login', query: { returnTo: '/saved' } }">ورود به حساب</RouterLink>

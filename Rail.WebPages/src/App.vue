@@ -86,7 +86,8 @@ watch(() => route.fullPath, async () => {
   <BottomNavigation />
   <StaleDataDialog v-if="!notice" :open="staleWarning" @dismiss="dismissWarning" />
   <MapPreferencesDialog />
-  <AppNoticeDialog v-if="notice" :key="notice.id" :notice="notice" :open-link="openLink"
+  <AppNoticeDialog v-if="notice && route.name !== 'feedback' && route.name !== 'feedback-history'"
+    :key="notice.id" :notice="notice" :open-link="openLink"
     @shown="markShown" @dismiss="dismiss" />
 </template>
 

@@ -127,7 +127,7 @@ details[open] .chevron { transform: rotate(180deg); }
 .today-button:hover { background: var(--active); }
 .route-section + .route-section { border-top: 1px solid var(--border); }
 .station-list { list-style: none; padding: 8px 24px 24px; margin: 0; }
-.station-row { display: flex; gap: 16px; min-height: 64px; position: relative; align-items: flex-start; padding-block: 12px; }
+.station-row { display: flex; gap: 12px; min-height: 64px; position: relative; align-items: flex-start; padding-block: 12px; }
 .station-row:not(:last-child)::before { content: ''; position: absolute; width: 3px; inset-inline-start: 26.5px; top: 25.5px; bottom: -25.5px; background: var(--line-color); }
 .station-rails { width: 56px; flex: none; display: flex; justify-content: center; }
 .station-marker { --station-left: var(--canvas); --station-right: var(--canvas); position: relative; width: 19px; height: 19px; margin-top: 4px; border: 3px solid var(--line-color); border-radius: 50%; background: linear-gradient(90deg, var(--station-left) 50%, var(--station-right) 50%); flex: none; z-index: 1; }

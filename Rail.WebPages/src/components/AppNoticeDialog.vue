@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import type { AppNotice } from '../composables/useAppNotices';
+import ReportFlag from './ReportFlag.vue';
 
 const props = defineProps<{
   notice: AppNotice;
@@ -59,6 +60,9 @@ async function followLink() {
       </template>
       <button v-else-if="!mandatory" type="button" :class="notice.actionUrl ? 'text-button' : 'button'"
         :disabled="opening" @click="close()">{{ notice.actionUrl ? 'بستن' : 'متوجه شدم' }}</button>
+      <ReportFlag v-if="!opening" area="notice" screen="اطلاعیهٔ برنامه"
+        :context="{ noticeId: notice.id, detail: notice.title, version: notice.targetVersion ?? undefined }"
+        label="گزارش مشکل اطلاعیه" @click.left.exact="close()" />
     </div>
   </dialog>
 </template>

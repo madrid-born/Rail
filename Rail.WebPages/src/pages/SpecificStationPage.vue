@@ -4,6 +4,7 @@ import { RouterLink, useRoute } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
 import FavoriteButton from '../components/FavoriteButton.vue';
 import ShareStationButton from '../components/ShareStationButton.vue';
+import ReportFlag from '../components/ReportFlag.vue';
 import { FavoriteType } from '../services/favorites';
 import EmptyState from '../components/EmptyState.vue';
 import StationNeighborhood from '../components/StationNeighborhood.vue';
@@ -177,6 +178,9 @@ watch(canContribute, async (visible, wasVisible) => {
     <PageHeading class="station-heading" :title="station.nameFa" :description="station.nameEn" :color="lineColor">
       <template v-if="station.id === stationId" #actions>
         <div class="station-actions">
+          <ReportFlag area="station" screen="جزئیات ایستگاه" :context="{
+            stationId, station: station.nameFa, lineId: selectedLineId?.toString(), line: selectedLine?.nameFa,
+          }" label="گزارش اطلاعات نادرست ایستگاه" />
           <FavoriteButton v-if="/^[1-9]\d*$/.test(stationId)" :key="stationId"
             :target="{ favoriteType: FavoriteType.Station, itemId: Number(stationId) }" />
           <ShareStationButton :key="`share-${stationId}-${selectedLineId}`" :station-id="stationId"
@@ -232,7 +236,8 @@ watch(canContribute, async (visible, wasVisible) => {
       :station-id="stationId" :stations="stations" :lines="availableLines" :line-colors="page?.lineColors"
       :stale="boardFailed" :loading="journeyLoading" :failed="journeyFailed" @retry="journeyRetry++" @close="pickedTrain = undefined" />
     <div :key="`doors-${stationId}`" ref="doorGuideSlot" class="station-section-slot">
-      <StationPlatformDiagrams v-if="showDoorGuide" :station-id="stationId" :line-id="selectedLineId" :can-contribute="canContribute" />
+      <StationPlatformDiagrams v-if="showDoorGuide" :station-id="stationId"
+        :line-id="selectedLineId" :can-contribute="canContribute" />
     </div>
     <div v-if="details" :key="`entrances-${stationId}`" ref="entrancesSlot" class="station-section-slot">
       <StationEntrancesMap v-if="showEntrances" :station="details" :can-contribute="canContribute" />
@@ -265,7 +270,7 @@ watch(canContribute, async (visible, wasVisible) => {
 .station-actions {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
   margin-top: 20px;
   margin-inline-end: max(0px, calc((100vw - 1120px) / 2 + 32px - clamp(8px, 1.2vw, 16px)));
 }

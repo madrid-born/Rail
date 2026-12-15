@@ -416,6 +416,95 @@ namespace Rail.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Rail.Api.Models.FeedbackReply", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AuthorId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("EmailStatus")
+                        .HasMaxLength(12)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(12)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReportId", "CreatedAtUtc", "Id");
+
+                    b.ToTable("FeedbackReplies", "app");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.FeedbackReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Area")
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("ContextJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("GuestCodeHash")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("GuestEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateTimeOffset?>("ReadAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ReadById")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("ReporterId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReadAtUtc", "CreatedAtUtc", "Id");
+
+                    b.HasIndex("ReporterId", "CreatedAtUtc", "Id");
+
+                    b.ToTable("FeedbackReports", "app");
+                });
+
             modelBuilder.Entity("Rail.Api.Models.Holiday", b =>
                 {
                     b.Property<int>("Id")
@@ -1451,6 +1540,25 @@ namespace Rail.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Rail.Api.Models.FeedbackReply", b =>
+                {
+                    b.HasOne("Rail.Api.Models.FeedbackReport", null)
+                        .WithMany("Replies")
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.FeedbackReport", b =>
+                {
+                    b.HasOne("Rail.Api.Models.ApplicationUser", "Reporter")
+                        .WithMany()
+                        .HasForeignKey("ReporterId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Reporter");
+                });
+
             modelBuilder.Entity("Rail.Api.Models.Metro.BoardingPositionDestination", b =>
                 {
                     b.HasOne("Rail.Api.Models.Metro.BoardingPosition", null)
@@ -1756,6 +1864,11 @@ namespace Rail.Api.Migrations
                     b.Navigation("Dismissals");
 
                     b.Navigation("Recipients");
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.FeedbackReport", b =>
+                {
+                    b.Navigation("Replies");
                 });
 
             modelBuilder.Entity("Rail.Api.Models.Metro.BoardingPosition", b =>

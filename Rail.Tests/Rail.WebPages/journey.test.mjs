@@ -8,7 +8,12 @@ const metroCompiled = ts.transpileModule(metroSource, { compilerOptions: { modul
 const metroUrl = `data:text/javascript;base64,${Buffer.from(metroCompiled).toString('base64')}`;
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
   .replace("'./metroGraph'", JSON.stringify(metroUrl));
-const { parseMapPoint, nearestStation, journeyGraph, journeyLabelStations, intermediateStations, addStreetPaths } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const journeyUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`;
+const { parseMapPoint, nearestStation, journeyGraph, journeyLabelStations, intermediateStations, addStreetPaths } = await import(journeyUrl);
+const feedbackSource = await readFile(new URL('../../Rail.WebPages/src/services/feedbackTrip.ts', import.meta.url), 'utf8');
+const feedbackCompiled = ts.transpileModule(feedbackSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
+  .replace("'./journey'", JSON.stringify(journeyUrl));
+const { feedbackTripLink, parseFeedbackTripLink } = await import(`data:text/javascript;base64,${Buffer.from(feedbackCompiled).toString('base64')}`);
 const station = (id, longitude, lines = [1]) => ({ id, nameFa: id, longitude, latitude: 35.7,
   infrastructureStatus: 'operational', lines: lines.map(lineId => ({ lineId, isOperational: true })) });
 const route = (id, lineId, ids) => ({ id, lineId, stops: ids.map((stationId, sequence) => ({ stationId, sequence, status: 'operational' })) });
@@ -17,6 +22,21 @@ const network = { stations: [station('a', 51.1), station('b', 51.2), station('c'
 test('map coordinates reject malformed, missing and out-of-range deep links', () => {
   assert.deepEqual(parseMapPoint('51.4,35.7'), [51.4, 35.7]);
   for (const value of [undefined, ['51,35'], '181,35', '51,91', ',', '51,', 'NaN,35']) assert.equal(parseMapPoint(value), undefined);
+});
+test('a report trip link round-trips the exact plan settings and historical reference', () => {
+  const link = feedbackTripLink({
+    from: '51.4,35.7', to: '51.43,35.81', timeMode: 'arriveBy', accessMode: 'car', exitMode: 'motorcycle',
+    viaStationIds: ['2', '19', '2'], returnTo: 'https://example.com',
+  }, { requestedTime: '2026-12-15T12:31:29.1234567', asOf: '2026-12-15T10:27:15.812', choice: '5:2:19/8:19:20' });
+  assert.equal(parseFeedbackTripLink(link), link);
+  const query = new URLSearchParams(link.split('?')[1]);
+  assert.deepEqual([...query], [
+    ['from', '51.4,35.7'], ['to', '51.43,35.81'], ['dateTime', '2026-12-15T12:31:29.1234567'], ['timeMode', 'arriveBy'],
+    ['accessMode', 'car'], ['exitMode', 'motorcycle'], ['viaStationIds', '2'], ['viaStationIds', '19'],
+    ['choice', '5:2:19/8:19:20'], ['replayAsOf', '2026-12-15T10:27:15.812'],
+  ]);
+  assert.equal(parseFeedbackTripLink('https://example.com' + link), undefined);
+  assert.equal(parseFeedbackTripLink('/trip/new?from=181,35&to=51,35'), undefined);
 });
 test('nearest station ignores inactive stations, unavailable lines and missing coordinates', () => {
   const data = structuredClone(network);

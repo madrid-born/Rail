@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.AspNetCore.StaticFiles;
@@ -12,6 +13,8 @@ using Microsoft.OpenApi;
 using Rail.Api.Controllers;
 using Rail.Api.Models;
 using Rail.Api.Services;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 // A stable discriminator keeps tokens valid when the application deployment path changes.
@@ -58,6 +61,12 @@ builder.Services.AddOpenApi(options =>
 });
 builder.Services.AddProblemDetails();
 builder.Services.AddControllers();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("FeedbackSubmit", context => FeedbackLimit(context, 20));
+    options.AddPolicy("FeedbackLookup", context => FeedbackLimit(context, 60));
+});
 builder.Services.AddCors(options => options.AddPolicy("RailWebPages", policy =>
 {
     var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
@@ -130,7 +139,8 @@ if (builder.Environment.IsDevelopment())
             options.Password = localSecrets["Email:Password"];
     });
 }
-builder.Services.AddTransient<IEmailSender<ApplicationUser>, IdentityEmailSender>();
+builder.Services.AddTransient<IdentityEmailSender>();
+builder.Services.AddTransient<IEmailSender<ApplicationUser>>(services => services.GetRequiredService<IdentityEmailSender>());
 builder.Services.Configure<BearerTokenOptions>(
     IdentityConstants.BearerScheme, options =>
     {
@@ -213,8 +223,14 @@ if (Directory.Exists(mapDataPath))
 }
 else app.Logger.LogWarning("Map assets directory does not exist: {MapDataPath}", mapDataPath);
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 app.Run();
+
+static RateLimitPartition<string> FeedbackLimit(HttpContext context, int permitLimit) =>
+    RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = permitLimit, Window = TimeSpan.FromMinutes(10) });
 
 public partial class Program;

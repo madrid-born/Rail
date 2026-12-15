@@ -48,12 +48,18 @@ export const router = createRouter({
     { path: '/register', name: 'register', component: AuthPage, meta: { title: 'ساخت حساب', backFallback: 'settings' } },
     { path: '/recover', name: 'recover', component: AuthPage, meta: { title: 'بازیابی رمز عبور', backFallback: 'settings' } },
     { path: '/settings/account', name: 'account-edit', component: () => import('./pages/AccountEditPage.vue'), meta: { title: 'ویرایش حساب شخصی', backFallback: 'settings' } },
+    { path: '/settings/feedback', name: 'feedback', component: () => import('./pages/FeedbackPage.vue'),
+      meta: { title: 'گزارش مشکل و پیشنهاد', backFallback: 'settings' } },
+    { path: '/settings/feedback/history', name: 'feedback-history', component: () => import('./pages/FeedbackHistoryPage.vue'),
+      meta: { title: 'پیگیری گزارش‌ها', backFallback: 'settings' } },
     { path: '/settings/contribute', name: 'contribution-stations', component: () => import('./pages/ContributionStationsPage.vue'),
       meta: { title: 'جمع آوری داده', backFallback: 'settings' } },
     {
       path: '/settings/admin', name: 'admin', component: () => import('./pages/AdminPage.vue'),
       meta: { title: 'پنل ادمین', backFallback: 'settings', requiresAdmin: true },
       children: [
+        { path: 'feedback', name: 'admin-feedback', component: () => import('./components/AdminFeedback.vue'),
+          meta: { title: 'گزارش‌های کاربران', backFallback: 'admin' } },
         { path: 'notices', name: 'admin-notices', component: () => import('./components/AdminNotices.vue'),
           meta: { title: 'مدیریت اطلاعیه‌ها', backFallback: 'admin' } },
         { path: 'push', name: 'admin-push', component: () => import('./components/AdminPushNotifications.vue'),

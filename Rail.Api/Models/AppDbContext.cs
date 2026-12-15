@@ -16,6 +16,7 @@ public partial class AppDbContext(DbContextOptions<AppDbContext> options) : Iden
         base.OnModelCreating(builder);
         ConfigureMetro(builder);
         ConfigureAppNotices(builder);
+        ConfigureFeedback(builder);
         builder.Entity<AccountSession>(session =>
         {
             session.ToTable("AccountSessions", "Identity");
