@@ -6,8 +6,10 @@ import ts from 'typescript';
 const source = await readFile(new URL('../../Rail.WebPages/src/services/auth.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
   .replace("import { readonly, ref } from 'vue';", 'const ref = value => ({ value }); const readonly = value => value;')
-  .replace("import { apiBase } from './api';", "const apiBase = '';");
-const account = { id: 'rider', userName: 'rider@example.com', email: 'rider@example.com' };
+  .replace("import { apiBase } from './api';", "const apiBase = '';")
+  .replace("import { installationPublicKey, signInstallationTicket } from './installation';",
+    "const installationPublicKey = async () => 'public-key'; const signInstallationTicket = async ticket => `signed:${ticket}`;");
+const account = { id: 'rider', userName: 'rider@example.com', email: 'rider@example.com', googleLinked: false };
 const tokens = { accessToken: 'access', refreshToken: 'renewed', expiresIn: 900 };
 const key = 'rail.auth.session.v1';
 let counter = 0;
@@ -63,7 +65,11 @@ test('offline sign out deletes the persisted session', async () => {
 test('email and password login loads the server account and stores no password', async () => {
   const auth = await setup(async (url, init) => {
     if (url.endsWith('/login')) {
-      assert.deepEqual(JSON.parse(init.body), { email: 'rider@example.com', password: 'Example123!' });
+      assert.deepEqual(JSON.parse(init.body), { email: 'rider@example.com', password: 'Example123!', installationPublicKey: 'public-key' });
+      return json({ code: 'session_proof_required', ticket: 'login-ticket' }, 202);
+    }
+    if (url.endsWith('/session/complete')) {
+      assert.deepEqual(JSON.parse(init.body), { ticket: 'login-ticket', signature: 'signed:login-ticket' });
       return json(tokens);
     }
     return json(account);
@@ -71,6 +77,38 @@ test('email and password login loads the server account and stores no password',
   await auth.login('rider@example.com', 'Example123!');
   assert.deepEqual(auth.useAuth().user.value, account);
   assert.equal(auth.storage.get(key).includes('Example123!'), false);
+});
+
+test('switch confirmation is explicit and a revoked session is cleared during the active check', async () => {
+  const completed = [];
+  const auth = await setup(async (url, init) => {
+    if (url.endsWith('/login')) return json({ code: 'session_active', ticket: 'switch-ticket' }, 409);
+    if (url.endsWith('/session/complete')) { completed.push(JSON.parse(init.body)); return json(tokens); }
+    if (url.endsWith('/session/status')) return json({}, 401);
+    return json(account);
+  }, null);
+  await assert.rejects(auth.login('rider@example.com', 'Example123!'), { code: 'session_active', ticket: 'switch-ticket' });
+  assert.deepEqual(completed, []);
+  await auth.switchSession('switch-ticket');
+  assert.deepEqual(completed, [{ ticket: 'switch-ticket', signature: 'signed:switch-ticket' }]);
+  assert.deepEqual(auth.useAuth().user.value, account);
+  await auth.checkActiveSession();
+  assert.equal(auth.useAuth().user.value, null);
+  assert.equal(auth.useAuth().sessionEnded.value, 1);
+  assert.equal(auth.storage.has(key), false);
+});
+
+test('revocation in an old tab keeps the replacement session saved by a second tab', async () => {
+  const auth = await setup(async url => {
+    if (url.endsWith('/refresh')) return json(tokens);
+    if (url.endsWith('/session/status')) return json({}, 401);
+    return json(account);
+  });
+  await auth.initializeAuth();
+  auth.storage.set(key, JSON.stringify({ refreshToken: 'replacement', user: account }));
+  await auth.checkActiveSession();
+  assert.equal(auth.useAuth().user.value, null);
+  assert.equal(JSON.parse(auth.storage.get(key)).refreshToken, 'replacement');
 });
 
 test('concurrent protected requests share one refresh and retry with renewed credentials', async () => {

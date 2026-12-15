@@ -1,5 +1,6 @@
 import { readonly, ref } from 'vue';
 import { apiBase } from './api';
+import { installationPublicKey, signInstallationTicket } from './installation';
 
 export interface Account { id: string; userName: string; email: string; displayName?: string; roles?: string[]; googleLinked?: boolean }
 interface Tokens { accessToken: string; refreshToken: string; expiresIn: number }
@@ -11,15 +12,18 @@ const storageKey = 'rail.auth.session.v1';
 const user = ref<Account | null>(null);
 const ready = ref(false);
 const isAdmin = ref(false);
+const sessionEnded = ref(0);
 let session: Session | null = null;
 let accessToken = '';
 let expiresAt = 0;
 let generation = 0;
 let initialization: Promise<void> | undefined;
 let refreshing: Promise<void> | undefined;
+let checkingSession: Promise<void> | undefined;
 
 export class AuthError extends Error {
-  constructor(public status: number, public code?: string, message = 'ارتباط با سرور برقرار نشد. دوباره تلاش کنید.') { super(message); }
+  constructor(public status: number, public code?: string, message = 'ارتباط با سرور برقرار نشد. دوباره تلاش کنید.',
+    public retryAt?: string, public ticket?: string, public serverNow?: string) { super(message); }
 }
 
 let bridgeLoading: Promise<void> | undefined;
@@ -43,7 +47,10 @@ export async function bridge() {
 
 async function readSession(): Promise<Session | null> {
   const native = await bridge();
-  const raw = native ? await native.InvokeDotNet('ReadSession') : localStorage.getItem(storageKey);
+  return decodeSession(native ? await native.InvokeDotNet('ReadSession') : localStorage.getItem(storageKey));
+}
+
+function decodeSession(raw: unknown): Session | null {
   if (!raw || typeof raw !== 'string') return null;
   try {
     const value = JSON.parse(raw);
@@ -51,8 +58,12 @@ async function readSession(): Promise<Session | null> {
   } catch { return null; }
 }
 
-async function persist(value: Session | null) {
+async function persist(value: Session | null, onlyIfRefreshToken?: string) {
   const native = await bridge();
+  if (onlyIfRefreshToken !== undefined) {
+    const saved = decodeSession(native ? await native.InvokeDotNet('ReadSession') : localStorage.getItem(storageKey));
+    if (saved?.refreshToken !== onlyIfRefreshToken) return;
+  }
   if (native) await native.InvokeDotNet('WriteSession', [value ? JSON.stringify(value) : null]);
   else if (value) localStorage.setItem(storageKey, JSON.stringify(value));
   else localStorage.removeItem(storageKey);
@@ -78,30 +89,41 @@ export async function authRequest(path: string, body?: unknown, token?: string, 
     if (codes.includes('InvalidToken')) message = 'کد بازیابی معتبر نیست یا منقضی شده است.';
     if (problem.code === 'account_link_required') message = 'ابتدا با رمز عبور وارد حساب شوید، سپس در تنظیمات حساب گوگل را متصل کنید.';
     if (problem.code === 'requires_two_factor' || problem.code === 'invalid_two_factor') message = 'کد تأیید دو مرحله‌ای حساب Rail را وارد کنید.';
-    throw new AuthError(response.status, problem.code, message);
+    if (problem.code === 'session_active') message = 'یک نشست فعال برای این حساب وجود دارد.';
+    if (problem.code === 'session_login_cooldown') message = 'مهلت ورود دوباره به این حساب هنوز نرسیده است.';
+    if (problem.code === 'session_changed' || problem.code === 'session_proof_invalid') message = 'درخواست ورود دیگر معتبر نیست. دوباره وارد شوید.';
+    throw new AuthError(response.status, problem.code, message, problem.retryAt, problem.ticket, problem.serverNow);
   }
   return response;
 }
 
-async function acceptTokens(tokens: Tokens, expectedGeneration: number) {
+async function acceptTokens(tokens: Tokens, expectedGeneration: number, previousRefreshToken?: string) {
   if (expectedGeneration !== generation) return;
   if (!tokens.accessToken || !tokens.refreshToken || !Number.isFinite(tokens.expiresIn)) throw new Error('پاسخ ورود معتبر نیست.');
   const next = { refreshToken: tokens.refreshToken, user: user.value };
-  await persist(next);
-  if (expectedGeneration !== generation) { await persist(session); return; }
+  await persist(next, previousRefreshToken);
+  if (expectedGeneration !== generation) { await persist(session, next.refreshToken); return; }
   session = next;
   accessToken = tokens.accessToken;
   expiresAt = Date.now() + tokens.expiresIn * 1000;
 }
 
-async function clearSession() {
+async function clearSession(onlyIfRefreshToken?: string) {
   generation++;
   session = null;
   accessToken = '';
   expiresAt = 0;
   user.value = null;
   isAdmin.value = false;
-  await persist(null);
+  await persist(null, onlyIfRefreshToken);
+}
+
+async function clearRevokedSession(expectedGeneration: number) {
+  if (expectedGeneration !== generation || !session) return;
+  // An old browser tab must never delete a session another tab just opened.
+  const clearing = clearSession(session.refreshToken);
+  sessionEnded.value++;
+  await clearing;
 }
 
 async function refresh() {
@@ -112,9 +134,9 @@ async function refresh() {
     refreshing = (async () => {
       try {
         const response = await authRequest('refresh', { refreshToken });
-        await acceptTokens(await response.json(), current);
+        await acceptTokens(await response.json(), current, refreshToken);
       } catch (error) {
-        if (error instanceof AuthError && error.status === 401 && current === generation) await clearSession();
+        if (error instanceof AuthError && error.status === 401) await clearRevokedSession(current);
         throw error;
       } finally { refreshing = undefined; }
     })();
@@ -149,8 +171,8 @@ async function loadUser(confirmedGoogleLink = false) {
       : session.user?.id === account.id ? session.user.googleLinked : undefined;
   }
   const next = { ...session, user: account };
-  await persist(next);
-  if (current !== generation) { await persist(session); return; }
+  await persist(next, next.refreshToken);
+  if (current !== generation) { await persist(session, next.refreshToken); return; }
   session = next;
   user.value = account;
   isAdmin.value = account.roles?.includes('Admin') === true;
@@ -187,20 +209,62 @@ export async function resumeAuth() {
   } catch { /* Transient network failures must not erase the saved session. */ }
 }
 
+export async function checkActiveSession() {
+  // Avoid initializing authentication on otherwise public pages only to poll it.
+  if (!session) return;
+  checkingSession ??= (async () => {
+    const current = generation;
+    try {
+      if (Date.now() >= expiresAt - 60_000) await refresh();
+      if (current === generation && session) await authRequest('session/status', undefined, accessToken);
+    } catch (error) {
+      if (error instanceof AuthError && error.status === 401) await clearRevokedSession(current);
+    } finally { checkingSession = undefined; }
+  })();
+  await checkingSession;
+}
+
+async function completeSession(ticket: string, signal?: AbortSignal) {
+  const native = await bridge();
+  const signature = await native?.InvokeDotNet('SignInstallationTicket', [ticket]) ?? await signInstallationTicket(ticket);
+  return await authRequest('session/complete', { ticket, signature }, undefined, signal);
+}
+
+async function readInstallationPublicKey() {
+  const native = await bridge();
+  return await native?.InvokeDotNet('ReadInstallationPublicKey') ?? await installationPublicKey();
+}
+
+async function acceptLoginResponse(response: Response, current: number, linked = false, signal?: AbortSignal) {
+  let result = await response.json();
+  if (response.status === 202 && result.code === 'session_proof_required') {
+    if (current !== generation) return;
+    result = await (await completeSession(result.ticket, signal)).json();
+  }
+  if (current === generation) isAdmin.value = false;
+  await acceptTokens(result, current);
+  if (current === generation) await loadUser(linked);
+}
+
 export async function login(email: string, password: string, twoFactorCode?: string, twoFactorRecoveryCode?: string) {
   await initializeAuth();
   const current = ++generation;
-  const response = await authRequest('login', { email, password, twoFactorCode, twoFactorRecoveryCode });
-  if (current === generation) isAdmin.value = false;
-  await acceptTokens(await response.json(), current);
-  await loadUser();
+  const response = await authRequest('login', {
+    email, password, twoFactorCode, twoFactorRecoveryCode, installationPublicKey: await readInstallationPublicKey(),
+  });
+  await acceptLoginResponse(response, current);
+}
+
+export async function switchSession(ticket: string) {
+  const current = ++generation;
+  await acceptLoginResponse(await completeSession(ticket), current);
 }
 
 export async function logout() {
   if (session && accessToken && Date.now() >= expiresAt - 60_000) await refresh().catch(() => {});
   const token = accessToken;
   // Clear this device even when offline. Online logout also revokes server refresh tokens.
-  await clearSession();
+  await clearSession(session?.refreshToken);
   if (token) await authRequest('logout', {}, token).catch(() => {});
 }
 
@@ -222,6 +286,7 @@ export async function googleLogin(signal: AbortSignal, code: () => { twoFactorCo
     if (link && Date.now() >= expiresAt - 60_000) await refresh();
     const native = await bridge();
     const current = generation;
+    const publicKey = link ? undefined : await readInstallationPublicKey();
     const startPath = link ? 'google/link/start' : 'google/start';
     const response = await authRequest(native ? `${startPath}?returnToApp=true` : startPath, {}, link ? accessToken : undefined, signal);
     const flow = await response.json();
@@ -249,14 +314,12 @@ export async function googleLogin(signal: AbortSignal, code: () => { twoFactorCo
       });
       try {
         const result = await authRequest('google/exchange', {
-          sessionId: flow.sessionId, exchangeKey: flow.exchangeKey, ...code(),
+          sessionId: flow.sessionId, exchangeKey: flow.exchangeKey, installationPublicKey: publicKey, ...code(),
         }, link ? accessToken : undefined, signal);
-        if (result.status === 202) continue;
+        if (result.status === 202 && (await result.clone().json()).status === 'pending') continue;
         returnToPage();
         if (!link) {
-          if (current === generation) isAdmin.value = false;
-          await acceptTokens(await result.json(), current);
-          if (current === generation) await loadUser(true);
+          await acceptLoginResponse(result, current, true, signal);
         } else if (current === generation && user.value) {
           user.value = { ...user.value, googleLinked: true };
           await loadUser(true).catch(() => { /* The exchange already confirmed the link. */ });
@@ -275,4 +338,6 @@ export async function googleLogin(signal: AbortSignal, code: () => { twoFactorCo
   } finally { returnToPage(); }
 }
 
-export function useAuth() { return { user: readonly(user), ready: readonly(ready), isAdmin: readonly(isAdmin), logout }; }
+export function useAuth() {
+  return { user: readonly(user), ready: readonly(ready), isAdmin: readonly(isAdmin), sessionEnded: readonly(sessionEnded), logout };
+}

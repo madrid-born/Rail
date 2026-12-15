@@ -9,12 +9,24 @@ public partial class AppDbContext(DbContextOptions<AppDbContext> options) : Iden
     public DbSet<Holiday> Holidays => Set<Holiday>();
     public DbSet<Favorite> Favorites => Set<Favorite>();
     public DbSet<RemainingStation> RemainingStations => Set<RemainingStation>();
+    public DbSet<AccountSession> AccountSessions => Set<AccountSession>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         ConfigureMetro(builder);
         ConfigureAppNotices(builder);
+        builder.Entity<AccountSession>(session =>
+        {
+            session.ToTable("AccountSessions", "Identity");
+            session.HasKey(state => state.UserId);
+            session.HasOne<ApplicationUser>().WithOne().HasForeignKey<AccountSession>(state => state.UserId);
+            session.Property(state => state.SessionId).HasMaxLength(64).IsUnicode(false);
+            session.Property(state => state.SecurityStamp).HasMaxLength(256);
+            session.Property(state => state.LastInstallationKey).HasMaxLength(64).IsUnicode(false);
+            session.Property(state => state.ExpiresAtUtc).IsConcurrencyToken();
+            session.Property(state => state.Revision).IsConcurrencyToken();
+        });
         builder.Entity<Favorite>(favorite =>
         {
             favorite.ToTable("Favorites", "app", table => table.HasCheckConstraint("CK_Favorites_Item",

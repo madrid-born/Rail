@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -103,7 +104,11 @@ builder.Services.AddIdentityApiEndpoints<ApplicationUser>(options =>
         options.SignIn.RequireConfirmedEmail = true;
     })
     .AddRoles<IdentityRole>()
+    .AddSignInManager<PasswordSignInManager>()
     .AddEntityFrameworkStores<AppDbContext>();
+builder.Services.AddScoped<IAuthenticationService, SessionAuthenticationService>();
+builder.Services.AddScoped<AccountSessions>();
+builder.Services.AddScoped<InstallationTickets>();
 builder.Services.AddSingleton<GoogleLoginSessions>();
 // Password login remains available when Google credentials have not been configured.
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Authentication:Google:ClientId"]) &&

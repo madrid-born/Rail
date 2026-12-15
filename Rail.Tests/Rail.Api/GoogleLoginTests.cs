@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -14,6 +18,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Rail.Api.Models;
 using Rail.Api.Services;
 using Xunit;
@@ -135,7 +140,138 @@ public class GoogleLoginTests
         Assert.True(afterLink.GetProperty("googleLinked").GetBoolean());
         var loginSession = await Start(anonymous);
         await app.CompleteBrowserLogin(loginSession);
+        Assert.Equal(HttpStatusCode.Conflict, (await Exchange(anonymous, loginSession)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/authentication/logout", null)).StatusCode);
+        app.Clock.Advance(TimeSpan.FromHours(2));
+        loginSession = await Start(anonymous);
+        await app.CompleteBrowserLogin(loginSession);
         Assert.Equal(HttpStatusCode.OK, (await Exchange(anonymous, loginSession)).StatusCode);
+    }
+
+    [Fact]
+    public async Task LogoutAllowsOneProvenReloginFromTheSameInstallation()
+    {
+        await using var app = new GoogleApp();
+        await AddPasswordUser(app);
+        using var phone = app.NewClient();
+        using var otherPhone = app.NewClient();
+        using var phoneKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var otherKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var first = await PasswordLogin(phone, phoneKey);
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        var firstTicket = await ReadTicket(first);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Prove(phone, otherKey, firstTicket)).StatusCode);
+        await ReadTokens(phone, await Prove(phone, phoneKey, firstTicket));
+        Assert.Equal(HttpStatusCode.Conflict, (await Prove(phone, phoneKey, firstTicket)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await PasswordLogin(phone, phoneKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await phone.PostAsync("/api/authentication/logout", null)).StatusCode);
+
+        app.Clock.Advance(TimeSpan.FromMinutes(20));
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PasswordLogin(otherPhone, otherKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PasswordLogin(otherPhone, null)).StatusCode);
+        var relogin = await PasswordLogin(phone, phoneKey);
+        Assert.Equal(HttpStatusCode.Accepted, relogin.StatusCode);
+        var reloginTicket = await ReadTicket(relogin);
+        var attempts = await Task.WhenAll(Prove(phone, phoneKey, reloginTicket), Prove(otherPhone, phoneKey, reloginTicket));
+        Assert.Single(attempts, attempt => attempt.StatusCode == HttpStatusCode.Conflict);
+        await ReadTokens(phone, Assert.Single(attempts, attempt => attempt.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(HttpStatusCode.OK, (await phone.PostAsync("/api/authentication/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PasswordLogin(phone, phoneKey)).StatusCode);
+
+        app.Clock.Advance(TimeSpan.FromMinutes(100));
+        Assert.Equal(HttpStatusCode.Accepted, (await PasswordLogin(otherPhone, otherKey)).StatusCode);
+    }
+
+    [Fact]
+    public async Task GoogleTakeoverWaitsTwoHoursThenRevokesThePreviousAccessAndRefreshTokens()
+    {
+        await using var app = new GoogleApp();
+        using var first = app.NewClient();
+        using var second = app.NewClient();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var google = await Start(first);
+        await app.CompleteBrowserLogin(google);
+        var original = await ReadTokens(first, await Exchange(first, google));
+
+        async Task<HttpResponseMessage> GoogleWithKey()
+        {
+            var attempt = await Start(second);
+            await app.CompleteBrowserLogin(attempt);
+            return await second.PostAsJsonAsync("/api/authentication/google/exchange", new
+            {
+                attempt.SessionId, attempt.ExchangeKey,
+                installationPublicKey = WebEncoders.Base64UrlEncode(key.ExportSubjectPublicKeyInfo())
+            });
+        }
+
+        app.Clock.Advance(TimeSpan.FromHours(2) - TimeSpan.FromSeconds(1));
+        var blocked = await GoogleWithKey();
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var ticket = await ReadTicket(blocked);
+        Assert.Equal(HttpStatusCode.Conflict, (await Prove(second, key, ticket)).StatusCode);
+        original = await ReadTokens(first, await first.PostAsJsonAsync("/api/authentication/refresh",
+            new { refreshToken = original.GetProperty("refreshToken").GetString() }));
+
+        app.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.NoContent, (await first.GetAsync("/api/authentication/session/status")).StatusCode);
+        await ReadTokens(second, await Prove(second, key, ticket));
+        Assert.Equal(HttpStatusCode.NoContent, (await second.GetAsync("/api/authentication/session/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await first.GetAsync("/api/authentication/session/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await first.PostAsync("/api/authentication/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await first.PostAsJsonAsync("/api/authentication/refresh",
+            new { refreshToken = original.GetProperty("refreshToken").GetString() })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Prove(second, key, ticket)).StatusCode);
+    }
+
+    [Fact]
+    public async Task APreUpgradeRefreshTokenUpgradesWithoutADeviceKey()
+    {
+        await using var app = new GoogleApp();
+        await AddPasswordUser(app);
+        using var legacy = app.NewClient();
+        using var scope = app.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = (await users.FindByEmailAsync("rider@gmail.com"))!;
+        var principal = await scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>().CreateUserPrincipalAsync(user);
+        var options = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<BearerTokenOptions>>().Get(IdentityConstants.BearerScheme);
+        var ticket = new AuthenticationTicket(principal, new AuthenticationProperties { ExpiresUtc = app.Clock.GetUtcNow().AddDays(1) },
+            IdentityConstants.BearerScheme);
+        var oldRefresh = options.RefreshTokenProtector.Protect(ticket);
+        legacy.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", options.BearerTokenProtector.Protect(ticket));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await legacy.GetAsync("/api/authentication/session/status")).StatusCode);
+        var tokens = await ReadTokens(legacy, await legacy.PostAsJsonAsync("/api/authentication/refresh", new { refreshToken = oldRefresh }));
+        Assert.Equal(HttpStatusCode.NoContent, (await legacy.GetAsync("/api/authentication/session/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await legacy.PostAsJsonAsync("/api/authentication/refresh",
+            new { refreshToken = oldRefresh })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await legacy.PostAsync("/api/authentication/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await legacy.PostAsJsonAsync("/api/authentication/refresh",
+            new { refreshToken = tokens.GetProperty("refreshToken").GetString() })).StatusCode);
+    }
+
+    private static Task AddPasswordUser(GoogleApp app) => app.WithUsers(async users =>
+        Assert.True((await users.CreateAsync(new ApplicationUser
+            { UserName = "rider@gmail.com", Email = "rider@gmail.com", EmailConfirmed = true }, "Rail-Test123!")).Succeeded));
+
+    private static Task<HttpResponseMessage> PasswordLogin(HttpClient client, ECDsa? key) =>
+        client.PostAsJsonAsync("/api/authentication/login", new { email = "rider@gmail.com", password = "Rail-Test123!",
+            installationPublicKey = key is null ? null : WebEncoders.Base64UrlEncode(key.ExportSubjectPublicKeyInfo()) });
+
+    private static async Task<string> ReadTicket(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ticket").GetString()!;
+
+    private static Task<HttpResponseMessage> Prove(HttpClient client, ECDsa key, string ticket) =>
+        client.PostAsJsonAsync("/api/authentication/session/complete", new { ticket, signature = WebEncoders.Base64UrlEncode(
+            key.SignData(Encoding.UTF8.GetBytes(ticket), HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)) });
+
+    private static async Task<JsonElement> ReadTokens(HttpClient client, HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var tokens = await response.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.GetProperty("accessToken").GetString());
+        return tokens;
     }
 
     [Fact]

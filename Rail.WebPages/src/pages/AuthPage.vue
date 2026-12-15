@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import PageHeading from '../components/PageHeading.vue';
-import { authRequest, googleLogin, login, useAuth } from '../services/auth';
+import { AuthError, authRequest, googleLogin, login, switchSession, useAuth } from '../services/auth';
 
 const route = useRoute();
 const router = useRouter();
@@ -21,7 +21,11 @@ const googleBusy = ref(false);
 const needsTwoFactor = ref(false);
 const error = ref('');
 const notice = ref('');
+const sessionIssue = ref<AuthError>();
+const now = ref(Date.now());
+const retryDeadline = ref(0);
 let controller: AbortController | undefined;
+let countdown: ReturnType<typeof setInterval> | undefined;
 const title = computed(() => recovering.value ? 'بازیابی رمز عبور' : registering.value ? 'ساخت حساب' : 'ورود به حساب');
 const returnTo = computed(() => {
   const path = route.query.returnTo;
@@ -33,17 +37,37 @@ const returnTo = computed(() => {
 const authQuery = computed(() => returnTo.value ? { returnTo: returnTo.value } : {});
 const factors = () => recoveryCode.value ? { twoFactorRecoveryCode: twoFactorCode.value.trim() }
   : { twoFactorCode: twoFactorCode.value.trim() || undefined };
+const minutesUntilRetry = computed(() => {
+  const remaining = retryDeadline.value - now.value;
+  return remaining > 0 ? Math.ceil(remaining / 60_000) : 0;
+});
+const retryText = computed(() => new Intl.NumberFormat('fa-IR').format(minutesUntilRetry.value));
+
+function showLoginError(cause: unknown) {
+  if (cause instanceof AuthError && ['session_active', 'session_login_cooldown'].includes(cause.code ?? '')) {
+    sessionIssue.value = cause;
+    now.value = Date.now();
+    const serverTime = Date.parse(cause.serverNow ?? '');
+    const retryAt = Date.parse(cause.retryAt ?? '');
+    retryDeadline.value = Number.isFinite(serverTime) ? now.value + retryAt - serverTime : retryAt;
+  } else error.value = cause instanceof Error ? cause.message : 'ارتباط با سرور برقرار نشد.';
+}
+
+watch(sessionIssue, issue => {
+  clearInterval(countdown);
+  if (issue?.retryAt) countdown = setInterval(() => { now.value = Date.now(); }, 1000);
+});
 
 function cancelGoogle() { controller?.abort(); controller = undefined; googleBusy.value = false; }
-onBeforeUnmount(cancelGoogle);
+onBeforeUnmount(() => { cancelGoogle(); clearInterval(countdown); });
 watch(() => route.name, () => {
   cancelGoogle(); error.value = ''; notice.value = ''; password.value = ''; confirmation.value = '';
-  needsTwoFactor.value = false; twoFactorCode.value = '';
+  needsTwoFactor.value = false; twoFactorCode.value = ''; sessionIssue.value = undefined;
 });
 
 async function submit() {
   if (busy.value || googleBusy.value) return;
-  error.value = ''; notice.value = '';
+  error.value = ''; notice.value = ''; sessionIssue.value = undefined;
   if (registering.value && password.value !== confirmation.value) { error.value = 'تکرار رمز عبور یکسان نیست.'; return; }
   busy.value = true;
   try {
@@ -66,7 +90,7 @@ async function submit() {
       password.value = '';
       await router.replace(returnTo.value ?? '/settings');
     }
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : 'ارتباط با سرور برقرار نشد.'; }
+  } catch (cause) { showLoginError(cause); }
   finally { busy.value = false; }
 }
 
@@ -81,15 +105,29 @@ async function resend() {
 }
 
 async function google() {
-  error.value = ''; notice.value = ''; googleBusy.value = true;
+  error.value = ''; notice.value = ''; sessionIssue.value = undefined; googleBusy.value = true;
   controller = new AbortController();
   try {
     await googleLogin(controller.signal, factors, false, () => { needsTwoFactor.value = true; });
     await router.replace(returnTo.value ?? '/settings');
   } catch (cause) {
     if (!(cause instanceof DOMException && cause.name === 'AbortError'))
-      error.value = cause instanceof Error ? cause.message : 'ورود با گوگل انجام نشد.';
+      showLoginError(cause);
   } finally { googleBusy.value = false; }
+}
+
+async function confirmSwitch() {
+  const ticket = sessionIssue.value?.ticket;
+  if (!ticket || busy.value || googleBusy.value) return;
+  busy.value = true;
+  error.value = '';
+  sessionIssue.value = undefined;
+  try {
+    await switchSession(ticket);
+    password.value = '';
+    await router.replace(returnTo.value ?? '/settings');
+  } catch (cause) { showLoginError(cause); }
+  finally { busy.value = false; }
 }
 </script>
 
@@ -102,6 +140,9 @@ async function google() {
         <RouterLink to="/settings" class="button">رفتن به تنظیمات</RouterLink>
       </template>
       <template v-else>
+        <p v-if="route.query.sessionEnded === '1'" class="auth-notice" role="status">
+          نشست شما پایان یافت. برای ادامه دوباره وارد شوید.
+        </p>
         <p v-if="returnTo && !registering && !recovering" class="auth-notice" role="status">
           برای استفاده از این قابلیت، باید وارد حساب کاربری خود شوید.
         </p>
@@ -143,6 +184,15 @@ async function google() {
         </template>
         <p v-if="error" class="auth-error" role="alert">{{ error }}</p>
         <p v-if="notice" class="auth-notice" role="status">{{ notice }}</p>
+        <div v-if="sessionIssue" class="auth-notice" role="status">
+          <p>{{ sessionIssue.message }}</p>
+          <p v-if="minutesUntilRetry">{{ retryText }} دقیقه تا امکان ورود باقی مانده است.</p>
+          <p v-else-if="!sessionIssue.ticket">اکنون می‌توانید دوباره برای ورود تلاش کنید.</p>
+          <button v-if="sessionIssue.code === 'session_active'" class="button" type="button"
+            :disabled="!sessionIssue.ticket || minutesUntilRetry > 0 || busy || googleBusy" @click="confirmSwitch">
+            پایان دادن به نشست قبلی و ورود
+          </button>
+        </div>
         <template v-if="!recovering">
           <div class="auth-divider"><span>یا</span></div>
           <button class="button google-button" type="button" :disabled="busy || googleBusy" @click="google">

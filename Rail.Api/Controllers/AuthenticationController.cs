@@ -19,13 +19,15 @@ namespace Rail.Api.Controllers;
 [Authorize]
 public partial class AuthenticationController(
     UserManager<ApplicationUser> users,
-    SignInManager<ApplicationUser> signIn,
+    PasswordSignInManager signIn,
     IEmailSender<ApplicationUser> emailSender,
     IOptionsMonitor<BearerTokenOptions> bearerOptions,
     TimeProvider clock,
     ILogger<AuthenticationController> logger,
     GoogleLoginSessions googleSessions,
-    IAuthenticationSchemeProvider authenticationSchemes) : ControllerBase
+    IAuthenticationSchemeProvider authenticationSchemes,
+    AccountSessions accountSessions,
+    InstallationTickets installationTickets) : ControllerBase
 {
     [AllowAnonymous]
     [HttpPost("register")]
@@ -40,21 +42,13 @@ public partial class AuthenticationController(
 
     [AllowAnonymous]
     [HttpPost("login")]
-    public async Task<IActionResult> Login(LoginRequest request)
+    public async Task<IActionResult> Login(SessionLoginRequest request)
     {
-        signIn.AuthenticationScheme = IdentityConstants.BearerScheme;
         var user = await users.FindByEmailAsync(request.Email);
         if (user is null) return Unauthorized();
-        var result = await signIn.PasswordSignInAsync(user, request.Password, false, lockoutOnFailure: true);
-        if (result.RequiresTwoFactor)
-        {
-            if (!string.IsNullOrWhiteSpace(request.TwoFactorCode))
-                result = await signIn.TwoFactorAuthenticatorSignInAsync(request.TwoFactorCode, false, false);
-            else if (!string.IsNullOrWhiteSpace(request.TwoFactorRecoveryCode))
-                result = await signIn.TwoFactorRecoveryCodeSignInAsync(request.TwoFactorRecoveryCode);
-        }
-        // The bearer handler writes the access and refresh tokens directly to the response.
-        return result.Succeeded ? new EmptyResult() : Unauthorized(new { message = "Invalid login or required two-factor code." });
+        var principal = await signIn.VerifyAsync(user, request.Password, request.TwoFactorCode, request.TwoFactorRecoveryCode);
+        return principal is not null ? await BeginSessionAsync(user, principal, request.InstallationPublicKey)
+            : Unauthorized(new { message = "Invalid login or required two-factor code." });
     }
 
     [AllowAnonymous]
@@ -67,7 +61,20 @@ public partial class AuthenticationController(
         var user = await signIn.ValidateSecurityStampAsync(ticket.Principal);
         if (user is null || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
             return Unauthorized();
-        return SignIn(await signIn.CreateUserPrincipalAsync(user), IdentityConstants.BearerScheme);
+        var sessionId = ticket.Principal.FindFirst(AccountSessions.SessionClaim)?.Value;
+        var cancellationToken = HttpContext.RequestAborted;
+        if (sessionId is not null)
+        {
+            if (!await accountSessions.RenewAsync(user, sessionId, cancellationToken)) return Unauthorized();
+        }
+        else
+        {
+            // Upgrade an existing client on its first refresh after rollout.
+            if (await accountSessions.FindAsync(user.Id, cancellationToken) is not null) return Unauthorized();
+            sessionId = await accountSessions.StartAsync(user, null, null, clock.GetUtcNow(), false, cancellationToken);
+            if (sessionId is null) return Unauthorized();
+        }
+        return IssueSession(await signIn.CreateUserPrincipalAsync(user), sessionId);
     }
 
     [AllowAnonymous]
@@ -193,9 +200,9 @@ public partial class AuthenticationController(
     {
         var user = await users.GetUserAsync(User);
         if (user is null) return Unauthorized();
-        var result = await users.UpdateSecurityStampAsync(user);
-        // Invalidates all refresh tokens. Existing access tokens expire naturally.
-        return result.Succeeded ? Ok() : IdentityErrors(result);
+        await accountSessions.RevokeAsync(user.Id, User.FindFirst(AccountSessions.SessionClaim)?.Value,
+            HttpContext.RequestAborted);
+        return Ok();
     }
 
     [HttpDelete("me")]

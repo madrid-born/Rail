@@ -147,8 +147,7 @@ public partial class AuthenticationController
             var reset = await users.ResetAccessFailedCountAsync(user);
             if (!reset.Succeeded) return IdentityErrors(reset);
             ConsumeGoogleSession(request.SessionId, session);
-            // Use the same bearer handler and refresh endpoint as password login.
-            return SignIn(await signIn.CreateUserPrincipalAsync(user), IdentityConstants.BearerScheme);
+            return await BeginSessionAsync(user, await signIn.CreateUserPrincipalAsync(user), request.InstallationPublicKey);
         }
         finally
         {
@@ -184,4 +183,5 @@ public sealed record GoogleExchangeRequest(
     [Required, StringLength(43, MinimumLength = 43)] string SessionId,
     [Required, StringLength(43, MinimumLength = 43)] string ExchangeKey,
     [StringLength(32)] string? TwoFactorCode = null,
-    [StringLength(128)] string? TwoFactorRecoveryCode = null);
+    [StringLength(128)] string? TwoFactorRecoveryCode = null,
+    [StringLength(160)] string? InstallationPublicKey = null);

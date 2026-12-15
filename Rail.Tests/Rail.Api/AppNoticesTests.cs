@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -126,6 +127,8 @@ public class AppNoticesTests
         Assert.Equal(HttpStatusCode.NotFound, (await selected.PutAsync(dismissal + "?platform=Windows&version=1.0", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await selected.PutAsync(dismissal + Android, null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await selected.PutAsync(dismissal + Android, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await selected.PostAsync("/api/authentication/logout", null)).StatusCode);
+        host.Clock.Advance(AccountSessions.LoginWindow);
         using var secondDevice = await host.SignIn("rider");
         Assert.Empty((await secondDevice.GetFromJsonAsync<AppNoticesResponse>(App + Android))!.Notices);
         var details = (await admin.GetFromJsonAsync<DashboardNoticeDetails>($"{Dashboard}/{selectedNotice.Id}"))!;
@@ -208,6 +211,7 @@ public class AppNoticesTests
     {
         private const string Password = "Rail-notices-Test1!";
         private readonly string database = Guid.NewGuid().ToString();
+        public NoticeClock Clock { get; } = new();
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -217,6 +221,10 @@ public class AppNoticesTests
             {
                 services.AddLogging(logging => logging.ClearProviders());
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(Clock);
+                services.PostConfigure<BearerTokenOptions>(IdentityConstants.BearerScheme,
+                    options => options.BearerTokenExpiration = TimeSpan.FromHours(3));
                 services.RemoveAll<DbContextOptions<AppDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
                 services.AddDbContext<AppDbContext>(options => options.UseInMemoryDatabase(database));
@@ -254,5 +262,12 @@ public class AppNoticesTests
                 credentials.GetProperty("accessToken").GetString());
             return client;
         }
+    }
+
+    private sealed class NoticeClock : TimeProvider
+    {
+        private TimeSpan offset;
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + offset;
+        public void Advance(TimeSpan amount) => offset += amount;
     }
 }

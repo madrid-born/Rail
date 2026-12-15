@@ -102,6 +102,20 @@ public sealed class AuthenticationBridge
 
     public Task<string?> ReadSession() => SecureStorage.Default.GetAsync(SessionKey);
 
+    public string? ReadInstallationPublicKey() =>
+#if ANDROID
+        InstallationSigningKey.ReadPublicKey();
+#else
+        null;
+#endif
+
+    public string? SignInstallationTicket(string ticket) =>
+#if ANDROID
+        InstallationSigningKey.Sign(ticket);
+#else
+        null;
+#endif
+
     public async Task WriteSession(string? session)
     {
         if (session is null) SecureStorage.Default.Remove(SessionKey);

@@ -155,6 +155,47 @@ namespace Rail.Api.Migrations
                     b.ToTable("AspNetUserTokens", "Identity");
                 });
 
+            modelBuilder.Entity("Rail.Api.Models.AccountSession", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTimeOffset?>("ExpiresAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("LastInstallationKey")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTimeOffset?>("LoginWindowEndsAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("ReloginUsed")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SecurityStamp")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("SessionId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTimeOffset?>("StartedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("AccountSessions", "Identity");
+                });
+
             modelBuilder.Entity("Rail.Api.Models.AppNotice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1367,6 +1408,15 @@ namespace Rail.Api.Migrations
                     b.HasOne("Rail.Api.Models.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Rail.Api.Models.AccountSession", b =>
+                {
+                    b.HasOne("Rail.Api.Models.ApplicationUser", null)
+                        .WithOne()
+                        .HasForeignKey("Rail.Api.Models.AccountSession", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

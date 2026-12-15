@@ -49,7 +49,9 @@ internal static class AndroidPushNotifications
         using var style = new NotificationCompat.BigTextStyle();
         style.BigText(message);
         using var builder = new NotificationCompat.Builder(AppContext, ChannelId);
-        builder.SetSmallIcon(Resource.Drawable.rail_notification);
+        // The IDE's Android resource designer can omit the drawable group.
+        var icon = AppContext.Resources?.GetIdentifier("rail_notification", "drawable", AppContext.PackageName) ?? 0;
+        builder.SetSmallIcon(icon != 0 ? icon : global::Android.Resource.Drawable.StatNotifyMore);
         builder.SetContentTitle(title);
         builder.SetContentText(message);
         builder.SetStyle(style);
