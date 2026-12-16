@@ -363,16 +363,12 @@ onBeforeUnmount(() => {
       </MapAlert>
       <MapAlert class="map-location-message" :message="locationMessage" role="status" />
     </div>
+    <button type="button" class="map-filter" aria-label="فیلتر نقشه" title="فیلتر نقشه"
+            aria-haspopup="dialog" :aria-expanded="filtersOpen" @click="showFilters">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8Z" /></svg>
+    </button>
     <div class="map-toolbar">
-      <button type="button" class="map-filter" aria-label="فیلتر نقشه" title="فیلتر نقشه"
-        aria-haspopup="dialog" :aria-expanded="filtersOpen" @click="showFilters">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8Z" /></svg>
-      </button>
-      <div class="map-toolbar">
-        <MapSearch v-model="mapSearchQuery" :get-center="getMapCenter" :network="snapshot?.data" @select="showSearchResult" />
-      </div>
-    <ReportFlag class="map-report" area="map" screen="نقشه و جست‌وجو"
-                  :context="{ query: mapSearchQuery }" label="گزارش اطلاعات نادرست نقشه" />
+      <MapSearch v-model="mapSearchQuery" :get-center="getMapCenter" :network="snapshot?.data" @select="showSearchResult" />
     </div>
     <dialog ref="locationSettings" class="location-settings" aria-labelledby="location-settings-title">
       <h2 id="location-settings-title">روشن کردن موقعیت‌یاب</h2>
