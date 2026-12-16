@@ -20,7 +20,8 @@ async function share() {
     const native = await bridge();
     if (native) {
       try {
-        copied.value = await native.InvokeDotNet('ShareStationLink', [url, title]) === true;
+        // HybridWebView transports arguments in headers that reject Persian characters.
+        copied.value = await native.InvokeDotNet('ShareStationLink', [url, 'Rail']) === true;
         return;
       } catch (error) {
         console.warn('Native station sharing failed.', error);
@@ -34,9 +35,7 @@ async function share() {
         if (error instanceof DOMException && error.name === 'AbortError') return;
       }
     }
-    if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-    await navigator.clipboard.writeText(url);
-    copied.value = true;
+    throw new Error('Sharing unavailable');
   } catch {
     manualUrl.value = url;
     await nextTick();
