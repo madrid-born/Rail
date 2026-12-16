@@ -19,6 +19,15 @@ public sealed class AuthenticationBridge
 #if WINDOWS
             await Clipboard.Default.SetTextAsync(address);
             return true;
+#elif ANDROID
+            if (Platform.CurrentActivity is not { } activity)
+                throw new InvalidOperationException("Android activity is unavailable.");
+            using var intent = new Android.Content.Intent(Android.Content.Intent.ActionSend);
+            intent.SetType("text/plain");
+            intent.PutExtra(Android.Content.Intent.ExtraText, address);
+            using var chooser = Android.Content.Intent.CreateChooser(intent, title);
+            activity.StartActivity(chooser);
+            return false;
 #else
             await Share.Default.RequestAsync(new ShareTextRequest { Uri = address, Title = title });
             return false;

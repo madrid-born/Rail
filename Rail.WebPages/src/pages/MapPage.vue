@@ -284,7 +284,7 @@ async function initializeMap() {
     stationSelection = installMapStationSelection(map, stationId => {
       void router.push({ name: 'specific-station', params: { stationId } });
     });
-    map.addControl(new sdk.NavigationControl({ showCompass: false }), 'top-left');
+    map.addControl(new sdk.NavigationControl({ showZoom: false, showCompass: true }), 'top-left');
     map.addControl(createLocationControl(message => { locationMessage.value = message; }, requestLocationSettings), 'top-left');
     map.on('style.load', () => {
       styleReady = true;
@@ -304,7 +304,6 @@ async function initializeMap() {
     const selectMapPixel = (pixel: [number, number]) => {
       if (!map) return;
       const station = stationAt(pixel);
-      if (station?.unbuilt) return;
       const coordinate = map.unproject(pixel).wrap();
       selectPoint([coordinate.lng, coordinate.lat], typeof station?.stationId === 'string' ? station.stationId : undefined);
     };
@@ -319,14 +318,14 @@ async function initializeMap() {
         return;
       }
       const station = stationAt([event.point.x, event.point.y]);
-      if (!station?.unbuilt && typeof station?.stationId === 'string') stationSelection?.select(station.stationId);
+      if (typeof station?.stationId === 'string') stationSelection?.select(station.stationId);
     });
     if (editingPoint.value) {
       const other = parseMapPoint(route.query[editingPoint.value === 'from' ? 'to' : 'from']);
       if (other) new sdk.Marker({ color: editingPoint.value === 'from' ? '#d15b43' : '#00636a' }).setLngLat(other).addTo(map);
     }
     map.on('mousemove', stationLayers, event => {
-      if (map) map.getCanvas().style.cursor = event.features?.some(feature => feature.properties.unbuilt === false) ? 'pointer' : '';
+      if (map) map.getCanvas().style.cursor = event.features?.some(feature => typeof feature.properties?.stationId === 'string') ? 'pointer' : '';
     });
     map.on('mouseleave', stationLayers, () => { if (map) map.getCanvas().style.cursor = ''; });
     timeout = setTimeout(() => {
@@ -369,9 +368,11 @@ onBeforeUnmount(() => {
         aria-haspopup="dialog" :aria-expanded="filtersOpen" @click="showFilters">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8Z" /></svg>
       </button>
-      <MapSearch v-model="mapSearchQuery" :get-center="getMapCenter" :network="snapshot?.data" @select="showSearchResult" />
-      <ReportFlag class="map-report" area="map" screen="نقشه و جست‌وجو"
-        :context="{ query: mapSearchQuery }" label="گزارش اطلاعات نادرست نقشه" />
+      <div class="map-toolbar">
+        <MapSearch v-model="mapSearchQuery" :get-center="getMapCenter" :network="snapshot?.data" @select="showSearchResult" />
+      </div>
+    <ReportFlag class="map-report" area="map" screen="نقشه و جست‌وجو"
+                  :context="{ query: mapSearchQuery }" label="گزارش اطلاعات نادرست نقشه" />
     </div>
     <dialog ref="locationSettings" class="location-settings" aria-labelledby="location-settings-title">
       <h2 id="location-settings-title">روشن کردن موقعیت‌یاب</h2>
@@ -416,8 +417,8 @@ onBeforeUnmount(() => {
 .point-selection strong { padding-inline-end: 32px; }
 .station-details { font-size: 13px; color: var(--teal); text-align: center; padding: 6px; }
 .map-report { inline-size: 46px; block-size: 46px; }
-.map-notices { position: absolute; z-index: 1; top: 70px; right: calc(12px + env(safe-area-inset-right, 0px)); left: calc(50px + env(safe-area-inset-left, 0px)); display: grid; justify-items: start; gap: 6px; pointer-events: none; }
-.map-message, .map-location-message { max-width: 100%; padding: 6px 12px; border-radius: 12px; background: var(--glass); color: var(--ink); pointer-events: auto; }
+.map-notices { position: absolute; z-index: 1; top: 70px; right: calc(12px + env(safe-area-inset-right, 0px)); left: calc(66px + env(safe-area-inset-left, 0px)); display: grid; justify-items: stretch; gap: 6px; pointer-events: none; }
+.map-message, .map-location-message { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 6px 12px; border-radius: 12px; background: var(--glass); color: var(--ink); pointer-events: auto; }
 .location-settings { width: min(360px, calc(100% - 32px)); padding: 20px 24px; border: 1px solid var(--border); border-radius: 22px; background: var(--canvas); color: var(--ink); }
 .location-settings::backdrop { background: #102c3466; }
 .location-settings h2 { margin: 0 0 8px; }
@@ -428,14 +429,18 @@ onBeforeUnmount(() => {
   z-index: 3;
   top: 12px;
   right: calc(12px + env(safe-area-inset-right, 0px));
-  left: calc(50px + env(safe-area-inset-left, 0px));
+  left: calc(66px + env(safe-area-inset-left, 0px));
   display: flex;
-  gap: 8px;
 }
-.map-filter { display: grid; place-items: center; flex: none; border: 1px solid var(--border); border-radius: 12px; width: 46px; height: 46px; background: var(--glass); color: var(--ink); }
+.map-filter { position: absolute; z-index: 3; top: 12px; left: calc(12px + env(safe-area-inset-left, 0px)); display: grid; place-items: center; border: 1px solid var(--border); border-radius: 12px; width: 46px; height: 46px; background: var(--glass); color: var(--ink); }
+.map-filter svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .map-caption { position: absolute; bottom: calc(145px + env(safe-area-inset-bottom, 0px)); inset-inline: 16px; width: fit-content; margin-inline: auto; padding: 8px 14px; border-radius: 12px; background: var(--glass); color: var(--ink); font-size: 13px; }
 .map-help { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.metro-map :deep(.maplibregl-ctrl-top-left) { top: 0; left: env(safe-area-inset-left, 0px); }
+.metro-map :deep(.maplibregl-ctrl-top-left) { top: 66px; left: env(safe-area-inset-left, 0px); }
+.metro-map :deep(.maplibregl-ctrl-top-left .maplibregl-ctrl-group) { background: transparent; box-shadow: none; margin: 0 0 8px 12px; }
+.metro-map :deep(.maplibregl-ctrl-top-left .maplibregl-ctrl-group button) { width: 46px; height: 46px; border: 1px solid var(--border); border-radius: 12px; background: var(--glass); color: var(--ink); }
+.metro-map :deep(.maplibregl-ctrl-top-left .maplibregl-ctrl-group button:hover) { background: var(--active); }
+.metro-map :deep(.maplibregl-ctrl-top-left .maplibregl-ctrl-icon) { filter: brightness(0) invert(1); opacity: 1; }
 .metro-map :deep(.maplibregl-ctrl-bottom-left), .metro-map :deep(.maplibregl-ctrl-bottom-right) { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
 .metro-map :deep(.maplibregl-ctrl button svg) { width: auto; height: auto; }
 </style>

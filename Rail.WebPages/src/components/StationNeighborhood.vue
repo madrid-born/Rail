@@ -8,6 +8,7 @@ import { arrivalLabel, segmentProgress, stationDirections, timeLabel, trainLocat
 import { locateTrains } from '../services/trainPositions';
 import { stationNeighborhoodWindow, stationWindowPosition } from '../services/stationDetails';
 import StationNameBadge from './StationNameBadge.vue';
+import StationDistance from './StationDistance.vue';
 
 const props = defineProps<{ route: MetroRoute; stationId: string; stations: Map<string, Station>;
   lines?: MetroLine[]; lineColors?: Record<string, string>; board?: StationBoard; pending?: boolean; showService: boolean }>();
@@ -64,7 +65,9 @@ const markers = computed(() => activeTrips.value.flatMap(trip => {
     </div>
     <div class="rails" aria-hidden="true" :style="{ height: `${Math.max(0, window.stops.length - 1) * 112}px` }"></div>
     <ol class="stops">
-      <li v-for="stop in window.stops" :key="stop.stationId" :class="{ selected: stop.stationId === stationId }">
+      <li v-for="(stop, index) in window.stops" :key="stop.stationId" :class="{ selected: stop.stationId === stationId }">
+        <StationDistance v-if="index + 1 < window.stops.length" class="rail-distance" :route-id="route.id"
+          :from="stations.get(stop.stationId)" :to="stations.get(window.stops[index + 1]!.stationId)" />
         <span class="station-marker" aria-hidden="true"></span>
         <RouterLink :to="{ name: 'specific-station', params: { stationId: stop.stationId }, query: { lineId: route.lineId } }"
           :aria-current="stop.stationId === stationId ? 'location' : undefined">
@@ -113,6 +116,8 @@ h4 { margin: 0 0 8px; font-size: 13px; }
 .route-terminal-down.route-continues::after { bottom: calc(100% + 16px); }
 .rails { position: absolute; top: 56px; left: calc(var(--rail-center) - var(--track-gap)); width: calc(2 * var(--track-gap)); border-inline: 3px solid #000; background: linear-gradient(90deg, transparent calc(50% - 2px), var(--line-color) calc(50% - 2px), var(--line-color) calc(50% + 2px), transparent calc(50% + 2px)); }
 .stops { list-style: none; margin: 0; padding: 0; }
+.stops li { position: relative; }
+.rail-distance { left: var(--rail-center); top: 100%; translate: -50% -50%; }
 .stops li { height: 112px; display: flex; align-items: center; gap: 56px; padding-left: calc(var(--rail-center) - 12px); }
 .station-marker { width: 24px; height: 24px; flex: none; border: 3px solid var(--line-color); border-radius: 50%; background: var(--canvas); z-index: 1; }
 .selected .station-marker { outline: 3px solid var(--ink); outline-offset: 4px; }

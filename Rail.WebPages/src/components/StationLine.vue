@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router';
 import type { MetroLine, MetroRoute, RouteStop, Station } from '../services/network';
 import type { TimetableTrip } from '../services/timetable';
 import RouteTrainTracks from './RouteTrainTracks.vue';
+import StationDistance from './StationDistance.vue';
 import { stationOccupancy } from '../services/trainPositions';
 
 const props = defineProps<{
@@ -82,7 +83,9 @@ function status(stop: RouteStop) {
         <p v-if="!route.stops.length" class="line-message">هنوز ایستگاهی برای این مسیر ثبت نشده است.</p>
         <RouteTrainTracks v-else :route="route" :trips="trips" :stations="stations">
         <ol class="station-list">
-          <li v-for="stop in route.stops" :key="`${stop.sequence}-${stop.stationId}`" class="station-row" :data-station-id="stop.stationId" :data-sequence="stop.sequence">
+          <li v-for="(stop, index) in route.stops" :key="`${stop.sequence}-${stop.stationId}`" class="station-row" :data-station-id="stop.stationId" :data-sequence="stop.sequence">
+            <StationDistance v-if="index + 1 < route.stops.length" class="rail-distance" :route-id="route.id"
+              :from="stations.get(stop.stationId)" :to="stations.get(route.stops[index + 1]!.stationId)" />
             <span class="station-rails" aria-hidden="true"><span class="station-marker" :class="{
               'occupied-forward': occupancy.get(route.id)?.get(stop.stationId)?.forward,
               'occupied-backward': occupancy.get(route.id)?.get(stop.stationId)?.backward,
@@ -130,6 +133,8 @@ details[open] .chevron { transform: rotate(180deg); }
 .station-row { display: flex; gap: 12px; min-height: 64px; position: relative; align-items: flex-start; padding-block: 12px; }
 .station-row:not(:last-child)::before { content: ''; position: absolute; width: 3px; inset-inline-start: 26.5px; top: 25.5px; bottom: -25.5px; background: var(--line-color); }
 .station-rails { width: 56px; flex: none; display: flex; justify-content: center; }
+.station-row .rail-distance { right: 28px; top: calc(50% + 25.5px); translate: 50% -50%; font-size: 10px; padding: 1px; }
+.station-row .rail-distance :deep(span) { display: block; font-size: 8px; }
 .station-marker { --station-left: var(--canvas); --station-right: var(--canvas); position: relative; width: 19px; height: 19px; margin-top: 4px; border: 3px solid var(--line-color); border-radius: 50%; background: linear-gradient(90deg, var(--station-left) 50%, var(--station-right) 50%); flex: none; z-index: 1; }
 .station-marker.occupied-forward { --station-left: #fff; }
 .station-marker.occupied-backward { --station-right: #fff; }
