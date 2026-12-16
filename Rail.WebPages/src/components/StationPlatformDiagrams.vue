@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import PlatformTrainDiagram from './PlatformTrainDiagram.vue';
 import StationNameBadge from './StationNameBadge.vue';
+import { apiBase } from '../services/api';
 import { platformAccessIcons, type PlatformContribution } from '../services/stationContributions';
 
 const props = defineProps<{ stationId: string; lineId?: number; canContribute?: boolean }>();
@@ -38,7 +39,7 @@ watch([() => props.stationId, retry], async ([id], _, onCleanup) => {
   loading.value = true;
   failed.value = false;
   try {
-    const response = await fetch(`/api/stations/${encodeURIComponent(id)}/contributions/confirmed-platforms`, { signal: controller.signal });
+    const response = await fetch(`${apiBase}/api/stations/${encodeURIComponent(id)}/contributions/confirmed-platforms`, { signal: controller.signal });
     if (!response.ok) throw new Error('Unable to load platform diagrams');
     const result = await response.json();
     if (!controller.signal.aborted) entries.value = result;

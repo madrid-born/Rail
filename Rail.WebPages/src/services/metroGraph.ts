@@ -21,7 +21,7 @@ export function stationLabelStyle(station: Station, colors: ReadonlyMap<number, 
   const activeCount = station.lines.filter(line => line.isOperational).length;
   const labelColors = [...new Set(stationLabelLineIds(station).map(id => colors.get(id) ?? '#00636a'))];
   if (!labelColors.length) labelColors.push('#00636a');
-  const labelDashed = activeCount === 0 && station.infrastructureStatus === 'under_construction';
+  const labelDashed = station.infrastructureStatus !== 'operational' || activeCount === 0;
   return { labelColors, labelDashed, interchange: activeCount > 1 };
 }
 
@@ -81,6 +81,19 @@ export function segmentCoordinates(network: NetworkCacheData, routeId: string,
 }
 
 type TrackSegment = NonNullable<NetworkCacheData['segments']>[number];
+
+export function trackLengthKm(points: [number, number][]): number {
+  const radians = Math.PI / 180;
+  let length = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [lon1, lat1] = points[i - 1]!;
+    const [lon2, lat2] = points[i]!;
+    const a = Math.sin((lat2 - lat1) * radians / 2) ** 2 +
+      Math.cos(lat1 * radians) * Math.cos(lat2 * radians) * Math.sin((lon2 - lon1) * radians / 2) ** 2;
+    length += 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  return length;
+}
 
 function coordinatesForSegment(segment: TrackSegment | undefined,
   from: { id: string; longitude: number; latitude: number }, to: { longitude: number; latitude: number }): [number, number][] {

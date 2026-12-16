@@ -19,8 +19,12 @@ async function share() {
   try {
     const native = await bridge();
     if (native) {
-      copied.value = await native.InvokeDotNet('ShareStationLink', [url, title]) === true;
-      return;
+      try {
+        copied.value = await native.InvokeDotNet('ShareStationLink', [url, title]) === true;
+        return;
+      } catch (error) {
+        console.warn('Native station sharing failed.', error);
+      }
     }
     if (navigator.share) {
       try {

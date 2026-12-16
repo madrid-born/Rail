@@ -15,6 +15,7 @@ import { useMapPreferences } from '../services/mapPreferences';
 import { stationDirectory } from '../services/stationDirectory';
 
 const route = useRoute();
+const coordinate = new Intl.NumberFormat('fa-IR', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const loadTrainJourney = () => import('../components/TrainJourney.vue');
 const TrainJourney = defineAsyncComponent(loadTrainJourney);
 const StationPlatformDiagrams = defineAsyncComponent(() => import('../components/StationPlatformDiagrams.vue'));
@@ -30,6 +31,30 @@ const requestedLineId = computed(() => {
 const { page, preview, entering, board, loading, failed, selectedLineId, operationalLines, switchableLines,
   selectedLineOperational, boardFailed, boardLoading, selectLine, refreshBoard, reload } = useStationPage(stationId, requestedLineId);
 const details = computed(() => page.value?.station);
+const coordinates = computed(() => details.value
+  ? `${coordinate.format(details.value.latitude)}, ${coordinate.format(details.value.longitude)}` : '');
+const copyStatus = ref('');
+let copyTimer: ReturnType<typeof setTimeout>;
+function resetCopyStatus() {
+  clearTimeout(copyTimer);
+  copyStatus.value = '';
+}
+watch(stationId, resetCopyStatus);
+onBeforeUnmount(resetCopyStatus);
+async function copyCoordinates() {
+  const station = details.value;
+  if (!station) return;
+  resetCopyStatus();
+  try {
+    await navigator.clipboard.writeText(`${station.latitude}, ${station.longitude}`);
+    if (station !== details.value) return;
+    copyStatus.value = 'مختصات کپی شد';
+  } catch {
+    if (station !== details.value) return;
+    copyStatus.value = 'کپی مختصات انجام نشد';
+  }
+  copyTimer = setTimeout(resetCopyStatus, 2500);
+}
 const canContribute = computed(() => !!page.value?.needsContribution && selectedLineOperational.value);
 const nearbySection = ref<HTMLElement>();
 const pickedTrain = shallowRef<BoardTrip>();
@@ -243,8 +268,15 @@ watch(canContribute, async (visible, wasVisible) => {
         <div><dt>نام فارسی</dt><dd>{{ info?.nameFa }}</dd></div>
         <div><dt>نام انگلیسی</dt><dd lang="en" dir="ltr">{{ info?.nameEn }}</dd></div>
         <div><dt>وضعیت ایستگاه</dt><dd>{{ status(info?.infrastructureStatus ?? '') }}</dd></div>
-        <div v-if="operationalLines.length"><dt>خطوط فعال این ایستگاه</dt><dd class="station-lines"><span v-for="line in operationalLines" :key="line.id" class="available">{{ line.nameFa }}</span></dd></div>
-        <div v-if="details"><dt>مختصات جغرافیایی</dt><dd dir="ltr">{{ details.latitude }}, {{ details.longitude }}</dd></div>
+        <div v-if="operationalLines.length"><dt>خطوط فعال این ایستگاه</dt><dd class="station-lines"><span v-for="line in operationalLines" :key="line.id" :style="{ borderColor: line.color }">{{ line.nameFa }}</span></dd></div>
+        <div v-if="details">
+          <dt>مختصات جغرافیایی</dt>
+          <dd class="coordinates">
+            <button type="button" class="available" dir="ltr" :aria-label="`کپی مختصات ${coordinates}`"
+              title="کپی مختصات" @click="copyCoordinates">{{ coordinates }}</button>
+            <small role="status">{{ copyStatus }}</small>
+          </dd>
+        </div>
       </dl>
       <template v-if="details">
         <h3>امکانات</h3>
@@ -302,7 +334,11 @@ dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 .station-lines { display: flex; flex-wrap: wrap; gap: 12px; }
-.station-lines span { border: 2px solid var(--border); border-radius: 10px; padding: 4px 10px; }
+.station-lines span, .coordinates button { border: 2px solid var(--border); border-radius: 10px; padding: 4px 10px; }
+.coordinates { text-align: center; }
+.coordinates button { background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.coordinates button:hover, .coordinates button:active { background: var(--active); }
+.coordinates small { display: block; color: var(--ink); }
 .amenities { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .amenities { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(100px, calc((100% - 12px) / 2))), 1fr)); }
 .amenities li { border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
